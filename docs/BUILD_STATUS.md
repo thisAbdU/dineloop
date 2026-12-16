@@ -1038,3 +1038,45 @@ The libSQL path was exercised end to end against a local file database through t
 ## Still outstanding
 
 The scheduled worker has no home on Vercel. `npm run worker` is a long-lived process holding a `JobLease`; **Run check** calls the identical `runRetentionCheck` service, so a demo loses nothing, but an unattended schedule needs a Vercel Cron route — and the Hobby plan's cron frequency is far coarser than `AGENT_INTERVAL_SECONDS=60`. Not built; the operator should confirm their plan's limits before relying on it.
+
+---
+
+# Sheets credentials on a filesystem-less host (2026-12-16)
+
+## Why
+
+The deployed Settings → Check connections reported `sheets AUTH_FAILED: Could not read the service-account key file at the configured path.` `accessTokenFor` read the key with `readFileSync(config.credentialsPath)`. Vercel has no such file, and the only way to give it one would be committing a service-account key — which `CLAUDE.md` forbids and which would be wrong regardless.
+
+## What changed
+
+`GOOGLE_SERVICE_ACCOUNT_JSON` carries the same key document inline from the environment, as an alternative to `GOOGLE_APPLICATION_CREDENTIALS`:
+
+| File | Change |
+|---|---|
+| `src/server/integrations/sheets.ts` | `SheetsConfig` gains `credentialsJson`; both key fields are now optional and exactly one is used. `accessTokenFor` decodes inline JSON (raw or base64) or falls back to reading the path. Neither source configured is `NOT_CONFIGURED`, not a misleading `AUTH_FAILED`. |
+| `src/server/config.ts` | `GOOGLE_SERVICE_ACCOUNT_JSON` added. `providerReadiness` counts Sheets configured when *either* key source is present alongside `GOOGLE_SHEET_ID`. |
+| `.env.example` | Both routes documented, with the commands that produce each form. |
+
+Base64 is accepted because a dashboard that mangles a multi-line paste corrupts `private_key`, which then fails with an opaque signature error instead of a clear one. Inline wins if an operator sets both: the source that works without a filesystem is the safer assumption about where the code is running.
+
+## Live verification — Sheets read path now confirmed
+
+Previously recorded as never exercised. The real service-account key was passed through the inline path, printing no secret:
+
+| Check | Result |
+|---|---|
+| Token minted from inline JSON | **PASS** |
+| Token minted from base64 of the same document | **PASS** |
+| `probeSheets` against the configured spreadsheet | **PASS** — title `dineLoop`, tabs `Menu`, `RetentionReport`, both required tabs present |
+
+This is the first call to `sheets.googleapis.com` from this environment. It is read-only: the probe reads spreadsheet metadata and writes nothing. **Menu import and report export still have not run against the live spreadsheet** — only the credential and read path are confirmed. `docs/04-integration-setup.md` updated to match.
+
+## Gate
+
+| Check | Command | Result |
+|---|---|---|
+| Typecheck | `npm run typecheck` | PASS, no output |
+| Lint | `npm run lint` | PASS, no findings |
+| Unit | `npm test` | **274 passed, 19 files** (268 + 6 key-source tests) |
+| Build | `npm run build` | PASS |
+| E2E | `npm run test:e2e` | **NOT RUN** — port 3000 held by a dev server this session did not start, and Playwright requires its own. Re-run when the port is free. |

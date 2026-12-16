@@ -14,7 +14,15 @@ import {
   reportRange,
   reportToValues,
 } from '@/server/integrations/report-export';
-import { SheetsError, formulaSafe, probeSheets, readRange, writeRange } from '@/server/integrations/sheets';
+import {
+  SheetsError,
+  accessTokenFor,
+  formulaSafe,
+  probeSheets,
+  readRange,
+  sheetsConfigFromEnv,
+  writeRange,
+} from '@/server/integrations/sheets';
 import { enrolGuest, enrolmentSchema } from '@/server/domain/guests';
 import { completeOrder, placeOrder, placeOrderSchema } from '@/server/domain/orders';
 import { createSession, createTestDb, mutableClock, seedFixture, type Fixture, type TestDb } from './helpers/db';
@@ -73,6 +81,54 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await testDb.cleanup();
+});
+
+describe('service-account key source', () => {
+  const KEY = { client_email: 'svc@example.iam.gserviceaccount.com', private_key: 'not-a-real-key' };
+
+  it('reads the key inline, so a host with no filesystem can still authenticate', async () => {
+    // Fails at signing with a bogus key, but only after the document was found
+    // and parsed — the file-path error would have come first otherwise.
+    await expect(
+      accessTokenFor({ credentialsJson: JSON.stringify(KEY), spreadsheetId: 's' }),
+    ).rejects.not.toThrow(/Could not read the service-account key file/);
+  });
+
+  it('accepts the key base64-encoded, for dashboards that mangle a multi-line paste', async () => {
+    const encoded = Buffer.from(JSON.stringify(KEY), 'utf8').toString('base64');
+    await expect(accessTokenFor({ credentialsJson: encoded, spreadsheetId: 's' })).rejects.not.toThrow(
+      /could not be decoded|not valid JSON/,
+    );
+  });
+
+  it('reports a missing client_email rather than attempting a signature', async () => {
+    await expect(
+      accessTokenFor({ credentialsJson: JSON.stringify({ private_key: 'x' }), spreadsheetId: 's' }),
+    ).rejects.toThrow(/missing client_email or private_key/);
+  });
+
+  it('refuses outright when neither source is configured', async () => {
+    await expect(accessTokenFor({ spreadsheetId: 's' })).rejects.toMatchObject({ code: 'NOT_CONFIGURED' });
+  });
+
+  it('prefers the inline key over a path when both are set', () => {
+    const config = sheetsConfigFromEnv({
+      GOOGLE_APPLICATION_CREDENTIALS: '/some/key.json',
+      GOOGLE_SERVICE_ACCOUNT_JSON: '{"client_email":"a","private_key":"b"}',
+      GOOGLE_SHEET_ID: 'sheet-1',
+    } as ReturnType<typeof import('@/server/config').getConfig>);
+
+    expect(config?.credentialsJson).toBeDefined();
+    expect(config?.credentialsPath).toBeUndefined();
+  });
+
+  it('is not configured without a spreadsheet id, whatever the key source', () => {
+    expect(
+      sheetsConfigFromEnv({
+        GOOGLE_SERVICE_ACCOUNT_JSON: '{}',
+      } as ReturnType<typeof import('@/server/config').getConfig>),
+    ).toBeNull();
+  });
 });
 
 describe('transport', () => {

@@ -29,6 +29,8 @@ const schema = z.object({
   RESEND_SEGMENT_ID: trimmedOptional,
   LIVE_TEST_EMAIL: trimmedOptional,
   GOOGLE_APPLICATION_CREDENTIALS: trimmedOptional,
+  /** The same key document inline, for a host with no filesystem to read it from. */
+  GOOGLE_SERVICE_ACCOUNT_JSON: trimmedOptional,
   GOOGLE_SHEET_ID: trimmedOptional,
   AGENT_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(86_400).default(60),
 })
@@ -91,6 +93,9 @@ export function providerReadiness(config = getConfig()): Record<'gemini' | 'rese
       config.RESEND_API_KEY && config.RESEND_SENDER_EMAIL && config.RESEND_SEGMENT_ID && config.LIVE_TEST_EMAIL
         ? 'CONFIGURED'
         : 'NOT_CONFIGURED',
-    sheets: config.GOOGLE_APPLICATION_CREDENTIALS && config.GOOGLE_SHEET_ID ? 'CONFIGURED' : 'NOT_CONFIGURED',
+    sheets:
+      (config.GOOGLE_APPLICATION_CREDENTIALS || config.GOOGLE_SERVICE_ACCOUNT_JSON) && config.GOOGLE_SHEET_ID
+        ? 'CONFIGURED'
+        : 'NOT_CONFIGURED',
   };
 }

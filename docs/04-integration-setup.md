@@ -8,7 +8,7 @@ What a reviewer or operator has to do to take DineLoop from demo mode to a singl
 |---|---|
 | **Gemini** | **Verified working 2026-12-15.** Real structured-output calls made against a live key, with synthetic data. Four defects found and fixed — see §1. |
 | **Resend** | **Not verified.** No account or key has existed in this environment. §2 comes from the provider's documentation (read 2026-12-16), not from a call that happened. |
-| **Google Sheets** | **Not verified.** No service account or spreadsheet has existed here. §3 likewise. |
+| **Google Sheets** | **Read path verified 2026-12-16.** A real service-account key minted a token and `probeSheets` read the live spreadsheet `dineLoop` (tabs: Menu, RetentionReport). Import and export writes have still not been exercised. |
 
 Treat the unverified sections as a checklist to follow, not a report of something that worked.
 

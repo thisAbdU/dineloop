@@ -55,27 +55,66 @@ export function redactSheets(text: string): string {
     .slice(0, 300);
 }
 
+/**
+ * The key reaches us one of two ways, never both at once.
+ *
+ * `credentialsPath` is the local default: a file outside the repository, which
+ * is how Google's own tooling hands the key over. A serverless deployment has
+ * no such file and the key must never be committed to get one, so
+ * `credentialsJson` carries the same document inline from the environment.
+ */
 export interface SheetsConfig {
-  credentialsPath: string;
+  credentialsPath?: string;
+  credentialsJson?: string;
   spreadsheetId: string;
 }
 
 export function sheetsConfigFromEnv(config = getConfig()): SheetsConfig | null {
-  const { GOOGLE_APPLICATION_CREDENTIALS, GOOGLE_SHEET_ID } = config;
-  if (!GOOGLE_APPLICATION_CREDENTIALS || !GOOGLE_SHEET_ID) return null;
-  return { credentialsPath: GOOGLE_APPLICATION_CREDENTIALS, spreadsheetId: GOOGLE_SHEET_ID };
+  const { GOOGLE_APPLICATION_CREDENTIALS, GOOGLE_SERVICE_ACCOUNT_JSON, GOOGLE_SHEET_ID } = config;
+  if (!GOOGLE_SHEET_ID) return null;
+
+  // Inline wins: if an operator has set both, the one that works without a
+  // filesystem is the safer assumption about where this is running.
+  if (GOOGLE_SERVICE_ACCOUNT_JSON) {
+    return { credentialsJson: GOOGLE_SERVICE_ACCOUNT_JSON, spreadsheetId: GOOGLE_SHEET_ID };
+  }
+  if (GOOGLE_APPLICATION_CREDENTIALS) {
+    return { credentialsPath: GOOGLE_APPLICATION_CREDENTIALS, spreadsheetId: GOOGLE_SHEET_ID };
+  }
+  return null;
+}
+
+/**
+ * Accepts the key document either as raw JSON or base64-encoded. Base64 exists
+ * because some dashboards mangle a multi-line paste, and a corrupted
+ * `private_key` fails with an opaque signature error rather than a clear one.
+ */
+function decodeCredentials(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed.startsWith('{')) return trimmed;
+  return Buffer.from(trimmed, 'base64').toString('utf8');
 }
 
 /** Mints an access token from the service-account key. Never returns the key. */
 export async function accessTokenFor(config: SheetsConfig): Promise<string> {
   let raw: string;
-  try {
-    raw = readFileSync(config.credentialsPath, 'utf8');
-  } catch {
-    throw new SheetsError(
-      'AUTH_FAILED',
-      'Could not read the service-account key file at the configured path.',
-    );
+  if (config.credentialsJson) {
+    try {
+      raw = decodeCredentials(config.credentialsJson);
+    } catch {
+      throw new SheetsError('AUTH_FAILED', 'The configured service-account key could not be decoded.');
+    }
+  } else if (config.credentialsPath) {
+    try {
+      raw = readFileSync(config.credentialsPath, 'utf8');
+    } catch {
+      throw new SheetsError(
+        'AUTH_FAILED',
+        'Could not read the service-account key file at the configured path.',
+      );
+    }
+  } else {
+    throw new SheetsError('NOT_CONFIGURED', 'No service-account key is configured.');
   }
 
   let parsed: { client_email?: string; private_key?: string };
