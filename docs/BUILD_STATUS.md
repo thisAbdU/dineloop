@@ -978,3 +978,63 @@ On a phone the capability list is hidden so the form stays above the fold; verif
 ## Still blocking the Vercel deployment
 
 The origin fix unblocks the request, not the deployment. SQLite remains incompatible with the platform: `prisma/*.db` is git-ignored so no database file is deployed, and a serverless filesystem would not persist one anyway. Sign-in will now reach `staffUser.findUnique` and fail there. Postgres plus a cron route in place of `npm run worker` is the real fix; see the deployment section of `README.md`.
+
+---
+
+# Remote database for deployment — libSQL / Turso (2026-12-16)
+
+## Why
+
+The Vercel deployment failed at runtime with `TypeError: Cannot open database because the directory does not exist` on `/app` and `/api/staff/session`. `prisma/*.db` is git-ignored so no file was deployed, and a serverless filesystem would not persist one regardless.
+
+Turso was chosen over Postgres because the dialect is unchanged: `provider = "sqlite"` stays, and both existing migrations remain valid. A Postgres move would have required regenerating them for a different engine and re-verifying every type assumption SQLite is lenient about. `@prisma/adapter-libsql` is published at 7.10.1, matching the installed Prisma exactly.
+
+## What changed
+
+| File | Change |
+|---|---|
+| `src/server/db/client.ts` | `createPrismaClient` picks the driver from the URL scheme — `libsql:`/`https:` → `PrismaLibSql`, anything else → `PrismaBetterSqlite3`. Local dev, the seed, the worker and both suites keep using the file driver: offline and fast. |
+| `src/server/config.ts` | `DATABASE_AUTH_TOKEN` added, with a refine that requires it when `DATABASE_URL` is remote — a named missing variable instead of a runtime auth failure. |
+| `scripts/db-deploy-remote.ts` | New. Applies `prisma/migrations` through the libSQL driver. |
+| `next.config.ts` | `@libsql/client` and `@prisma/adapter-libsql` added to `serverExternalPackages`, for the same native-binding reason better-sqlite3 is there. |
+| `package.json` | `db:deploy:remote` script; `@prisma/adapter-libsql` and `@libsql/client` dependencies. |
+
+## Why a migration script rather than `prisma migrate deploy`
+
+Measured, not assumed:
+
+```
+$ DATABASE_URL="libsql://…" npx prisma migrate deploy
+Error: P1013: The provided database string is invalid. The scheme is not recognized in database URL.
+```
+
+The migrate engine does not accept a `libsql:` URL. `db:deploy:remote` therefore applies each `migration.sql` with the driver's `executeMultiple` — which runs the file as a script, so no statement splitting can mangle a semicolon inside a string literal — and records applied directory names in its own `_dineloop_migrations` ledger. Re-running is a no-op; a later migration applies on its own. Prisma's `_prisma_migrations` remains authoritative for local file databases, which still use `npm run db:deploy`.
+
+The seed's "name must contain demo or test" guard was left intact: it reads the last path segment, so a Turso database named `dineloop-demo-*` satisfies it naturally. The guard is a real safety control and was not weakened to suit the new URL shape.
+
+## Verified
+
+The libSQL path was exercised end to end against a local file database through the libSQL driver, since no Turso account exists in this environment:
+
+| Step | Result |
+|---|---|
+| Both migrations applied via `executeMultiple` | PASS — all 22 domain tables created |
+| Prisma write + read back through `PrismaLibSql` | PASS — `restaurant.create` then `findUnique` round-tripped |
+| Re-run of the ledger check | PASS — idempotent, every migration recorded |
+| `prisma migrate deploy` against a `libsql:` URL | Fails with P1013, as documented above |
+
+**Not verified:** no connection to `turso.io` has been made from this environment. The remote path is the same driver over HTTP rather than a file handle, but the account, URL and token have never existed here.
+
+## Gate
+
+| Check | Command | Result |
+|---|---|---|
+| Typecheck | `npm run typecheck` | PASS, no output |
+| Lint | `npm run lint` | PASS, no findings |
+| Unit | `npm test` | **268 passed, 19 files** |
+| Build | `npm run build` | PASS |
+| E2E | `npm run test:e2e` | **153 passed, 1 skipped** |
+
+## Still outstanding
+
+The scheduled worker has no home on Vercel. `npm run worker` is a long-lived process holding a `JobLease`; **Run check** calls the identical `runRetentionCheck` service, so a demo loses nothing, but an unattended schedule needs a Vercel Cron route — and the Hobby plan's cron frequency is far coarser than `AGENT_INTERVAL_SECONDS=60`. Not built; the operator should confirm their plan's limits before relying on it.

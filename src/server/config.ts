@@ -12,6 +12,7 @@ const trimmedOptional = z
 
 const schema = z.object({
   DATABASE_URL: z.string().trim().min(1),
+  DATABASE_AUTH_TOKEN: trimmedOptional,
   APP_BASE_URL: z.url(),
   APP_TIMEZONE: z.string().trim().min(1),
   SESSION_SECRET: z.string().trim().min(32, 'must be at least 32 characters'),
@@ -30,7 +31,15 @@ const schema = z.object({
   GOOGLE_APPLICATION_CREDENTIALS: trimmedOptional,
   GOOGLE_SHEET_ID: trimmedOptional,
   AGENT_INTERVAL_SECONDS: z.coerce.number().int().min(5).max(86_400).default(60),
-});
+})
+  // A remote libSQL database is always authenticated. Catching this here turns
+  // a confusing runtime auth failure into one named missing variable.
+  .refine(
+    (value) =>
+      !(value.DATABASE_URL.startsWith('libsql:') || value.DATABASE_URL.startsWith('https:')) ||
+      Boolean(value.DATABASE_AUTH_TOKEN),
+    { path: ['DATABASE_AUTH_TOKEN'], message: 'is required when DATABASE_URL is a remote libsql: URL' },
+  );
 
 export type Config = z.infer<typeof schema> & {
   /** True only when the operator has enabled live mode AND the master switch is on. */

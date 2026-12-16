@@ -14,7 +14,7 @@ Demo venue: **Bella Casa**, with synthetic guests. Nothing in this repository co
 |---|---|
 | Node | **≥ 22.12** (`engines` in `package.json`; built and tested on 22.23) |
 | npm | 10+, lockfile committed — use `npm ci` for a reproducible install |
-| Database | SQLite, created locally. No server to run. |
+| Database | SQLite locally, no server to run. A deployment uses remote libSQL (Turso) — see [Deploying](#deploying). |
 | Provider keys | **All optional.** Absent keys make a feature report "Not configured"; the app still runs. |
 
 Native module note: `better-sqlite3` compiles on install, so a clean `npm ci` needs a working toolchain (build-essential / Xcode CLT).
@@ -74,7 +74,8 @@ Then scan from a phone on the same network. Table slugs are hashed, not sequenti
 | `npm run dev` | Dev server |
 | `npm run build` / `npm start` | Production build and serve |
 | `npm run db:migrate` | Apply migrations (dev) |
-| `npm run db:deploy` | Apply migrations (non-interactive, for deploys) |
+| `npm run db:deploy` | Apply migrations to a local file database (non-interactive) |
+| `npm run db:deploy:remote` | Apply migrations to a remote libSQL (Turso) database |
 | `npm run db:seed` | Seed synthetic demo data |
 | `npm run qr` | Write table QR codes to `tmp/qr/` |
 | `npm run worker` | Long-lived scheduler; runs a retention check every `AGENT_INTERVAL_SECONDS` |
@@ -163,15 +164,29 @@ Not built, deliberately: payments, POS or delivery integration, multi-restaurant
 
 ## Deploying
 
-**This app does not run on Vercel or any serverless platform as written.** Three concrete blockers, none of them a config flag:
+### A host with a filesystem (VPS, container, Fly.io, Railway)
 
-1. `better-sqlite3` is a native module writing to a local file. Serverless filesystems are ephemeral — the database would be empty or reset on every invocation.
-2. `npm run worker` is a long-lived process holding a database lease. There is nowhere for it to live in a function runtime.
-3. `serverExternalPackages` in `next.config.ts` keeps the native driver out of the server bundle, which assumes a real Node process.
+The simplest case, and what the defaults assume. Mount a volume for the SQLite file, run `npm run db:deploy` then `npm start`, and run `npm run worker` as a second process.
 
-To put it on Vercel you would need to: move the datasource to Postgres (schema and domain code are portable; the Prisma adapter and `DATABASE_URL` are not), replace the worker with a Vercel Cron route that calls `runRetentionCheck`, and re-run the migrations against the new database. The `RunBusyError` lease that stops a scheduled tick and a manual run from overlapping would need re-checking under a serverless concurrency model.
+### Serverless (Vercel)
 
-What it *does* run on today, unchanged: any host that gives you a persistent filesystem and a real process — a VPS, a container, Fly.io, Railway. Mount a volume for the SQLite file, run `npm run db:deploy` then `npm start`, and run `npm run worker` as a second process.
+A serverless filesystem is ephemeral, so the local SQLite file cannot come along. Point `DATABASE_URL` at a remote **libSQL (Turso)** database instead — same SQLite dialect, so the schema and both migrations are unchanged, and the driver is selected from the URL scheme in `src/server/db/client.ts`.
+
+```bash
+turso db create dineloop-demo          # name must contain "demo" or "test"
+turso db show dineloop-demo --url      # → DATABASE_URL
+turso db tokens create dineloop-demo   # → DATABASE_AUTH_TOKEN
+
+# Apply migrations and seed from your machine, once:
+DATABASE_URL="libsql://…" DATABASE_AUTH_TOKEN="…" npm run db:deploy:remote
+DATABASE_URL="libsql://…" DATABASE_AUTH_TOKEN="…" npm run db:seed
+```
+
+`prisma migrate deploy` cannot do this — its engine rejects a `libsql:` URL with P1013 — so `npm run db:deploy:remote` applies the same migration SQL through the libSQL driver and records what it applied. It is idempotent; later migrations apply on a re-run. Local file databases keep using `npm run db:deploy`.
+
+Then set in the Vercel project: `DATABASE_URL`, `DATABASE_AUTH_TOKEN`, `APP_BASE_URL` (your deployment URL — QR codes encode it and the session cookie's `secure` flag derives from it), `SESSION_SECRET`, `ADMIN_PASSWORD_HASH`, `APP_TIMEZONE`, plus any provider keys.
+
+**The scheduler does not survive the move.** `npm run worker` is a long-lived process with nowhere to live in a function runtime. **Run check** in the workspace calls exactly the same `runRetentionCheck` service, so a demo loses nothing, but an unattended schedule needs a Vercel Cron route invoking it — and Vercel's Hobby plan limits cron to roughly one run per day, against the `AGENT_INTERVAL_SECONDS=60` the worker assumes. Check your plan's current limits before relying on it.
 
 ## Security
 

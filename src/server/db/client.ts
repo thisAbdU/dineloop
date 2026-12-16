@@ -1,4 +1,5 @@
 import { PrismaBetterSqlite3 } from '@prisma/adapter-better-sqlite3';
+import { PrismaLibSql } from '@prisma/adapter-libsql';
 import { PrismaClient } from '@/generated/prisma/client';
 import { getConfig } from '@/server/config';
 
@@ -12,7 +13,24 @@ declare global {
   var __dineloopPrisma: PrismaClient | undefined;
 }
 
-export function createPrismaClient(databaseUrl = getConfig().DATABASE_URL): PrismaClient {
+/**
+ * Picks the driver from the URL scheme.
+ *
+ * `file:` opens the database directly through better-sqlite3 — the local
+ * default, and what the seed, the worker and both test suites use. `libsql:`
+ * or `https:` talks to a remote libSQL server (Turso) over HTTP, which is what
+ * a deployment on a host with no persistent filesystem needs.
+ *
+ * The dialect is the same SQLite in both cases, so the schema and the
+ * migrations in `prisma/migrations` are unchanged by the choice.
+ */
+export function createPrismaClient(
+  databaseUrl = getConfig().DATABASE_URL,
+  authToken = getConfig().DATABASE_AUTH_TOKEN,
+): PrismaClient {
+  if (databaseUrl.startsWith('libsql:') || databaseUrl.startsWith('https:')) {
+    return new PrismaClient({ adapter: new PrismaLibSql({ url: databaseUrl, authToken }) });
+  }
   return new PrismaClient({ adapter: new PrismaBetterSqlite3({ url: databaseUrl }) });
 }
 

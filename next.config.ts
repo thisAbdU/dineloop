@@ -2,8 +2,15 @@ import type { NextConfig } from 'next';
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  // better-sqlite3 is a native module: keep it external to the server bundle.
-  serverExternalPackages: ['better-sqlite3', '@prisma/adapter-better-sqlite3'],
+  // Both database drivers load native bindings: keep them external to the
+  // server bundle. better-sqlite3 serves local file databases, libSQL the
+  // remote (Turso) one a deployment uses.
+  serverExternalPackages: [
+    'better-sqlite3',
+    '@prisma/adapter-better-sqlite3',
+    '@libsql/client',
+    '@prisma/adapter-libsql',
+  ],
   poweredByHeader: false,
   // The dev-tools badge is pinned bottom-left, directly over the workspace
   // sidebar's footer — it covers the sign-out control and photobombs
