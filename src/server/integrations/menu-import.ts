@@ -326,21 +326,36 @@ export async function applyMenuImport(
     let updated = 0;
     let unchanged = 0;
 
-    for (const row of preview.rows) {
+    // Two lookups that were per-row are done once for the whole sheet. Against
+    // a local file this only saved microseconds; against a remote database
+    // every statement is a network round trip, and a 12-row sheet was issuing
+    // 36 of them sequentially — enough to exceed the transaction timeout.
+    const categoryIds = new Map<string, string>();
+    for (const name of new Set(preview.rows.map((row) => row.category))) {
       const category = await tx.menuCategory.upsert({
-        where: { restaurantId_name: { restaurantId, name: row.category } },
+        where: { restaurantId_name: { restaurantId, name } },
         update: {},
-        create: { restaurantId, name: row.category, sortOrder: 0 },
+        create: { restaurantId, name, sortOrder: 0 },
         select: { id: true },
       });
+      categoryIds.set(name, category.id);
+    }
 
-      const existing = await tx.menuItem.findUnique({
-        where: { restaurantId_externalKey: { restaurantId, externalKey: row.externalKey } },
-        select: { id: true },
-      });
+    const existingIds = new Map(
+      (
+        await tx.menuItem.findMany({
+          where: { restaurantId, externalKey: { in: preview.rows.map((row) => row.externalKey) } },
+          select: { id: true, externalKey: true },
+        })
+      ).map((item) => [item.externalKey, item.id] as const),
+    );
+
+    for (const row of preview.rows) {
+      const categoryId = categoryIds.get(row.category)!;
+      const existing = existingIds.get(row.externalKey);
 
       const data = {
-        categoryId: category.id,
+        categoryId,
         name: row.name,
         description: row.description,
         ingredients: row.ingredients,
@@ -351,7 +366,7 @@ export async function applyMenuImport(
       };
 
       if (existing) {
-        await tx.menuItem.update({ where: { id: existing.id }, data });
+        await tx.menuItem.update({ where: { id: existing }, data });
         const change = preview.changes.find((entry) => entry.externalKey === row.externalKey);
         if (change?.kind === 'UNCHANGED') unchanged += 1;
         else updated += 1;

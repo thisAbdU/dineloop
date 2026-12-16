@@ -1080,3 +1080,53 @@ This is the first call to `sheets.googleapis.com` from this environment. It is r
 | Unit | `npm test` | **274 passed, 19 files** (268 + 6 key-source tests) |
 | Build | `npm run build` | PASS |
 | E2E | `npm run test:e2e` | **NOT RUN** — port 3000 held by a dev server this session did not start, and Playwright requires its own. Re-run when the port is free. |
+
+---
+
+# Transaction timeouts against a remote database (2026-12-16)
+
+## Symptom
+
+Menu import on the deployment failed with:
+
+```
+TRANSACTION_CLOSED: Cannot execute statements because the transaction is closed
+Transaction API error: A query cannot be executed on an expired transaction.
+The timeout for this transaction was 5000 ms, however 5427 ms passed …
+```
+
+## Cause
+
+Two things compounding, neither visible against a local file database.
+
+1. **`applyMenuImport` issued three statements per row.** A category upsert, an item lookup and a write, inside the transaction, for every row. On a file database each costs microseconds. Against libSQL in `aws-ap-southeast-1` each is an HTTP round trip, and a dozen rows meant dozens of sequential ones.
+2. **Prisma's interactive-transaction timeout defaults to 5000 ms**, a figure that assumes a local database. The observed 5427 ms was latency, not work.
+
+## Fix, at both layers
+
+**Fewer round trips** (`src/server/integrations/menu-import.ts`). The per-row category upsert now runs once per *distinct* category, and the per-row `findUnique` is replaced by a single `findMany` over every external key, read into a Map before the loop. Measured on a local database with Prisma query logging, 12 rows across 4 categories:
+
+| | Statements per import |
+|---|---|
+| Before | **62** |
+| After | **27** |
+
+Identical results in both cases (`created: 12` on a first run, `unchanged: 12` on a second), so this is purely round trips removed, not work skipped.
+
+**A timeout that matches the distance** (`src/server/db/client.ts`). The remote branch now sets `transactionOptions: { timeout: 30_000, maxWait: 10_000 }`. Applied where the client is constructed, so all seven interactive transactions in the codebase get it rather than only the one that happened to fail. The local file branch keeps Prisma's defaults — a 5s transaction against a local file is a bug worth surfacing, not a latency artefact.
+
+`$transaction` call sites audited while fixing this: `rewards.redeemReward`, `feedback.submitFeedback`, `consent`, `orders.completeOrder`, `guests.enrolGuest`, `policy` and this one. Only the menu import loops over input; the rest issue a fixed handful of statements and were never close to the limit — but they inherit the longer timeout anyway, since the exposure is the network, not the query count.
+
+## Gate
+
+| Check | Command | Result |
+|---|---|---|
+| Typecheck | `npm run typecheck` | PASS, no output |
+| Lint | `npm run lint` | PASS, no findings |
+| Unit | `npm test` | **274 passed, 19 files** |
+| Build | `npm run build` | PASS |
+| E2E | `npm run test:e2e` | **153 passed, 1 skipped** — also clears the run skipped in the previous entry |
+
+## Not verified
+
+The import has not been re-run against the live spreadsheet and the Turso database. The statement-count reduction and the result equivalence are measured locally; the end-to-end import on the deployment is still the operator's to confirm.

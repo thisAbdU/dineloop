@@ -29,7 +29,15 @@ export function createPrismaClient(
   authToken = getConfig().DATABASE_AUTH_TOKEN,
 ): PrismaClient {
   if (databaseUrl.startsWith('libsql:') || databaseUrl.startsWith('https:')) {
-    return new PrismaClient({ adapter: new PrismaLibSql({ url: databaseUrl, authToken }) });
+    return new PrismaClient({
+      adapter: new PrismaLibSql({ url: databaseUrl, authToken }),
+      // Prisma's 5s interactive-transaction default assumes a local database,
+      // where a statement costs microseconds. Every statement here is an HTTP
+      // round trip to the libSQL region, so a transaction of a dozen writes
+      // can exceed 5s on latency alone and fail with TRANSACTION_CLOSED. The
+      // work is the same; only the distance changed.
+      transactionOptions: { timeout: 30_000, maxWait: 10_000 },
+    });
   }
   return new PrismaClient({ adapter: new PrismaBetterSqlite3({ url: databaseUrl }) });
 }
