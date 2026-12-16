@@ -1,0 +1,101 @@
+@import 'tailwindcss';
+
+/*
+ * Design tokens from docs/03-design-system.md. Warm paper and ink, not a
+ * SaaS dashboard palette. Fonts are system or locally available only — no
+ * runtime Google Fonts.
+ *
+ * Two visual languages share these tokens:
+ *   staff  — restrained operations console: tight radii, thin borders, no lift.
+ *   guest  — warmer and bolder: larger radii, deep green accent, soft shadow.
+ * The guest tokens below are additive; nothing on the staff side uses them.
+ */
+@theme {
+  --color-canvas: #f7f6f2;
+  --color-surface: #ffffff;
+  --color-ink: #222923;
+  --color-secondary: #566158;
+  --color-border: #dfe2d9;
+  --color-accent: #315c44;
+  --color-accent-pale: #e5eee5;
+  /* Pressed/hover shade for a solid accent fill. */
+  --color-accent-deep: #284b38;
+  --color-paper: #f8f3e9;
+  /* Reserved as the sparse guest accent the design system describes. The guest
+     surfaces use the brand green, matching the operator's reference. */
+  --color-terracotta: #9b4533;
+  --color-success: #2c6544;
+  --color-warning: #8d521b;
+  --color-danger: #a63a32;
+
+  --font-sans:
+    Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
+  --font-serif: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+
+  --text-xs: 0.75rem; /* 12 */
+  --text-sm: 0.8125rem; /* 13 */
+  --text-base: 0.875rem; /* 14 */
+  --text-md: 1rem; /* 16 */
+  --text-lg: 1.25rem; /* 20 */
+  --text-xl: 1.5rem; /* 24 */
+  --text-2xl: 2rem; /* 32 */
+  --text-3xl: 2.5rem; /* 40 */
+
+  --radius-control: 6px;
+  --radius-panel: 10px;
+
+  /* Guest-only. A menu should feel softer in the hand than a till screen. */
+  --radius-guest: 16px;
+  --radius-guest-pill: 999px;
+  /* One elevation, used for things that float above the menu: the basket bar and
+     the bottom sheet. Warm-toned rather than neutral grey. */
+  --shadow-guest: 0 1px 2px rgba(34, 41, 35, 0.04), 0 8px 24px rgba(34, 41, 35, 0.08);
+}
+
+@layer base {
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    font-size: var(--text-base);
+    line-height: 1.5;
+  }
+
+  /* One visible focus treatment everywhere; never removed. */
+  :focus-visible {
+    outline: 2px solid var(--color-accent);
+    outline-offset: 2px;
+    border-radius: 3px;
+  }
+
+  h1,
+  h2,
+  h3 {
+    font-weight: 600;
+    line-height: 1.25;
+  }
+
+  /* Controls are at least 44px tall for touch; see design system. */
+  button,
+  [role='button'],
+  input,
+  select,
+  textarea {
+    font: inherit;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

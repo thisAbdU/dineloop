@@ -1,0 +1,8 @@
+external_key,category,name,description,ingredients,allergen_status,price_minor,available,reward_eligible
+bc-bruschetta,Starters,Bruschetta al pomodoro,"Grilled sourdough, vine tomatoes, basil, olive oil.","bread, tomato, basil, olive oil",VERIFIED,650,true,true
+bc-arancini,Starters,Saffron arancini,"Three fried risotto balls, taleggio centre, lemon aioli.","rice, saffron, taleggio, egg, flour",VERIFIED,890,true,false
+bc-minestrone,Starters,Minestrone of the day,"Seasonal vegetables, borlotti beans, small pasta.","seasonal vegetables, borlotti beans, pasta",UNKNOWN,720,true,false
+bc-tagliatelle,Mains,Tagliatelle al ragù,"Slow-cooked beef and pork ragù, fresh tagliatelle, parmesan.","beef, pork, egg pasta, parmesan",VERIFIED,1680,true,false
+bc-cacio,Mains,Cacio e pepe,"Tonnarelli, pecorino romano, cracked black pepper.","durum pasta, pecorino, black pepper",VERIFIED,1450,true,false
+bc-branzino,Mains,Grilled branzino,"Whole sea bass, salmoriglio, charred lemon.","sea bass, lemon, oregano, olive oil",VERIFIED,2250,true,false
+bc-torta,Desserts,Hazelnut torta,"Piedmont hazelnut cake, crème fraîche.","hazelnut, egg, sugar, cream",VERIFIED,820,false,false

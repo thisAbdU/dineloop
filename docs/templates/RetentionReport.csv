@@ -1,0 +1,4 @@
+date,completed_orders,completed_sales_minor,identified_guests_with_visits,repeat_guests,rewards_issued,rewards_redeemed,accepted_promotions,simulated_promotions,open_cases
+2026-12-09,4,7420,3,1,1,0,0,1,1
+2026-12-10,0,0,0,0,0,0,0,0,0
+2026-12-11,6,11890,5,2,2,1,0,0,0

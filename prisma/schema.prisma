@@ -1,0 +1,414 @@
+// DineLoop domain schema.
+//
+// Conventions enforced here and relied on by the domain services:
+//   - Money is an Int in minor units (USD cents). Never a float.
+//   - All DateTime values are stored and compared in UTC. Business dates are
+//     derived with the restaurant timezone in code, never by storing local time.
+//   - SQLite has no native enum type, so status/kind columns are String and the
+//     allowed values live in src/server/domain/enums.ts, validated by Zod at
+//     every write. Documented deviation from the SRS "typed enums where
+//     supported" line.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+model Restaurant {
+  id        String   @id @default(cuid())
+  name      String
+  currency  String   @default("USD")
+  timezone  String   @default("Africa/Addis_Ababa")
+  createdAt DateTime @default(now())
+
+  tables     RestaurantTable[]
+  guests     Guest[]
+  categories MenuCategory[]
+  menuItems  MenuItem[]
+  orders     Order[]
+  policy     Policy?
+}
+
+model RestaurantTable {
+  id           String @id @default(cuid())
+  restaurantId String
+  label        String
+  slug         String @unique
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  orders     Order[]
+
+  @@unique([restaurantId, label])
+}
+
+model StaffUser {
+  id           String   @id @default(cuid())
+  username     String   @unique
+  passwordHash String
+  displayName  String
+  createdAt    DateTime @default(now())
+
+  sessions StaffSession[]
+}
+
+model StaffSession {
+  id        String    @id @default(cuid())
+  tokenHash String    @unique
+  staffId   String
+  createdAt DateTime  @default(now())
+  expiresAt DateTime
+  revokedAt DateTime?
+
+  staff StaffUser @relation(fields: [staffId], references: [id])
+
+  @@index([staffId])
+  @@index([expiresAt])
+}
+
+model Guest {
+  id              String   @id @default(cuid())
+  restaurantId    String
+  name            String
+  normalizedEmail String
+  birthdayMonth   Int?
+  birthdayDay     Int?
+  marketingOptIn  Boolean  @default(false)
+  createdAt       DateTime @default(now())
+
+  restaurant    Restaurant     @relation(fields: [restaurantId], references: [id])
+  sessions      GuestSession[]
+  consentEvents ConsentEvent[]
+  orders        Order[]
+  visits        Visit[]
+  rewards       Reward[]
+  feedback      Feedback[]
+  cases         ServiceCase[]
+  candidates    RunCandidate[]
+  actions       AgentAction[]
+
+  // One profile per email per venue. Enrolment is upsert-free: a second
+  // session presenting a known email must never resume the profile.
+  @@unique([restaurantId, normalizedEmail])
+  @@index([restaurantId, createdAt])
+}
+
+// Append-only consent audit. Guest.marketingOptIn is the transactionally
+// maintained denormalisation of the latest MARKETING event.
+model ConsentEvent {
+  id        String   @id @default(cuid())
+  guestId   String
+  channel   String // MARKETING
+  allowed   Boolean
+  source    String // ENROLMENT | GUEST_WALLET | UNSUBSCRIBE_LINK | STAFF
+  createdAt DateTime @default(now())
+
+  guest Guest @relation(fields: [guestId], references: [id])
+
+  @@index([guestId, createdAt])
+}
+
+// Opaque session for guest/anonymous browsing. Only the SHA-256 hash of the
+// token is stored; the raw token lives in an HttpOnly cookie.
+model GuestSession {
+  id           String    @id @default(cuid())
+  tokenHash    String    @unique
+  restaurantId String
+  guestId      String?
+  createdAt    DateTime  @default(now())
+  expiresAt    DateTime
+  revokedAt    DateTime?
+
+  guest  Guest?  @relation(fields: [guestId], references: [id])
+  orders Order[]
+
+  @@index([guestId])
+  @@index([expiresAt])
+}
+
+model MenuCategory {
+  id           String @id @default(cuid())
+  restaurantId String
+  name         String
+  sortOrder    Int    @default(0)
+
+  restaurant Restaurant @relation(fields: [restaurantId], references: [id])
+  items      MenuItem[]
+
+  @@unique([restaurantId, name])
+}
+
+model MenuItem {
+  id             String   @id @default(cuid())
+  restaurantId   String
+  externalKey    String
+  categoryId     String
+  name           String
+  description    String
+  ingredients    String
+  // VERIFIED = allergen text reviewed by the kitchen. UNKNOWN = ask staff.
+  // Never render a VERIFIED claim the kitchen has not confirmed.
+  allergenStatus String   @default("UNKNOWN")
+  allergenNotes  String   @default("")
+  priceMinor     Int
+  available      Boolean  @default(true)
+  rewardEligible Boolean  @default(false)
+  sortOrder      Int      @default(0)
+  updatedAt      DateTime @updatedAt
+
+  restaurant Restaurant   @relation(fields: [restaurantId], references: [id])
+  category   MenuCategory @relation(fields: [categoryId], references: [id])
+  orderLines OrderLine[]
+
+  @@unique([restaurantId, externalKey])
+  @@index([restaurantId, available])
+}
+
+model Order {
+  id             String    @id @default(cuid())
+  restaurantId   String
+  tableId        String
+  guestId        String?
+  sessionId      String
+  status         String    @default("PLACED") // PLACED | COMPLETED | CANCELLED
+  totalMinor     Int
+  idempotencyKey String
+  createdAt      DateTime  @default(now())
+  completedAt    DateTime?
+  cancelledAt    DateTime?
+
+  restaurant Restaurant      @relation(fields: [restaurantId], references: [id])
+  table      RestaurantTable @relation(fields: [tableId], references: [id])
+  guest      Guest?          @relation(fields: [guestId], references: [id])
+  session    GuestSession    @relation(fields: [sessionId], references: [id])
+  lines      OrderLine[]
+  visit      Visit?
+  feedback   Feedback?
+  redeemed   Reward?         @relation("RewardRedemption")
+
+  // Replaying a submit with the same key within a session returns the first order.
+  @@unique([sessionId, idempotencyKey])
+  @@index([restaurantId, status, createdAt])
+  @@index([guestId, completedAt])
+}
+
+model OrderLine {
+  id                 String @id @default(cuid())
+  orderId            String
+  menuItemId         String
+  titleSnapshot      String
+  priceMinorSnapshot Int
+  quantity           Int
+
+  order    Order    @relation(fields: [orderId], references: [id])
+  menuItem MenuItem @relation(fields: [menuItemId], references: [id])
+
+  @@index([orderId])
+}
+
+// A completed order by an identified guest. Anonymous orders produce no Visit
+// and therefore never enter retention denominators.
+model Visit {
+  id          String   @id @default(cuid())
+  orderId     String   @unique
+  guestId     String
+  completedAt DateTime
+  spendMinor  Int
+
+  order Order @relation(fields: [orderId], references: [id])
+  guest Guest @relation(fields: [guestId], references: [id])
+
+  @@index([guestId, completedAt])
+}
+
+model Reward {
+  id              String    @id @default(cuid())
+  guestId         String
+  offerKey        String // WELCOME
+  type            String // FREE_ITEM
+  terms           String
+  // The opaque code the guest reads from their wallet. The SRS allows either a
+  // hash or the protected code itself; the wallet must render it on every
+  // visit, so it is stored. codeHash stays as the unique lookup key used by
+  // staff redemption — this is an index, not a second source of truth.
+  code            String
+  codeHash        String    @unique
+  codeLast4       String
+  status          String    @default("ACTIVE") // ACTIVE | REDEEMED | EXPIRED | VOID
+  issuedAt        DateTime  @default(now())
+  expiresAt       DateTime
+  redeemedAt      DateTime?
+  redeemedOrderId String?   @unique
+
+  guest         Guest          @relation(fields: [guestId], references: [id])
+  redeemedOrder Order?         @relation("RewardRedemption", fields: [redeemedOrderId], references: [id])
+  actions       AgentAction[]
+
+  // At most one welcome reward per guest, enforced by the database.
+  @@unique([guestId, offerKey])
+  @@index([status, expiresAt])
+}
+
+model Feedback {
+  id        String   @id @default(cuid())
+  orderId   String   @unique
+  guestId   String?
+  rating    Int
+  comment   String?
+  createdAt DateTime @default(now())
+
+  order       Order        @relation(fields: [orderId], references: [id])
+  guest       Guest?       @relation(fields: [guestId], references: [id])
+  serviceCase ServiceCase?
+
+  @@index([rating, createdAt])
+}
+
+model ServiceCase {
+  id             String    @id @default(cuid())
+  feedbackId     String    @unique
+  guestId        String
+  status         String    @default("OPEN") // OPEN | RESOLVED
+  summary        String
+  createdAt      DateTime  @default(now())
+  resolvedAt     DateTime?
+  resolutionNote String?
+
+  feedback Feedback      @relation(fields: [feedbackId], references: [id])
+  guest    Guest         @relation(fields: [guestId], references: [id])
+  actions  AgentAction[]
+
+  @@index([status, createdAt])
+}
+
+// Single row per restaurant. Every change is written with a PolicyAudit row in
+// the same transaction.
+model Policy {
+  id                      String   @id @default(cuid())
+  restaurantId            String   @unique
+  autoMode                Boolean  @default(false)
+  rewardExpirationDays    Int      @default(14)
+  reminderWindowDays      Int      @default(3)
+  cooldownDays            Int      @default(7)
+  maxPromosPerGuest30Days Int      @default(2)
+  maxPromosPerRun         Int      @default(5)
+  maxPromosPerDay         Int      @default(10)
+  offerTerms              String
+  updatedAt               DateTime @updatedAt
+
+  restaurant Restaurant    @relation(fields: [restaurantId], references: [id])
+  audits     PolicyAudit[]
+}
+
+model PolicyAudit {
+  id        String   @id @default(cuid())
+  policyId  String
+  changedBy String
+  changes   String // JSON: { field: { from, to } }
+  createdAt DateTime @default(now())
+
+  policy Policy @relation(fields: [policyId], references: [id])
+
+  @@index([policyId, createdAt])
+}
+
+model AgentRun {
+  id             String    @id @default(cuid())
+  trigger        String // SCHEDULED | MANUAL
+  mode           String // FIXTURE | LIVE
+  modelId        String?
+  evaluationAt   DateTime
+  startedAt      DateTime  @default(now())
+  completedAt    DateTime?
+  outcome        String    @default("RUNNING") // RUNNING | COMPLETED | FAILED
+  candidateCount Int       @default(0)
+  actionCount    Int       @default(0)
+  skippedCount   Int       @default(0)
+  error          String?
+
+  candidates RunCandidate[]
+  actions    AgentAction[]
+
+  @@index([startedAt])
+}
+
+model RunCandidate {
+  id          String   @id @default(cuid())
+  runId       String
+  guestId     String
+  actionType  String // REMIND_REWARD | RECOVERY_REVIEW | SKIP
+  reasonCodes String // JSON array of enumerated codes
+  rationale   String
+  outcome     String // PROPOSED | SKIPPED | BLOCKED | FAILED
+  decidedBy   String // POLICY | MODEL
+  createdAt   DateTime @default(now())
+
+  run   AgentRun @relation(fields: [runId], references: [id])
+  guest Guest    @relation(fields: [guestId], references: [id])
+
+  @@unique([runId, guestId])
+  @@index([runId])
+}
+
+// Durable outbox. dedupeKey is semantic (guest + reward/case + type), never the
+// run id, so a rerun cannot produce a second action for the same event.
+model AgentAction {
+  id                  String    @id @default(cuid())
+  guestId             String
+  runId               String?
+  rewardId            String?
+  serviceCaseId       String?
+  type                String // REMIND_REWARD | RECOVERY_REVIEW
+  dedupeKey           String    @unique
+  status              String    @default("PENDING_APPROVAL")
+  previewSubject      String?
+  previewBody         String?
+  recipientMasked     String?
+  providerId          String?
+  providerListId      String?
+  providerCampaignId  String?
+  approvedBy          String?
+  approvedAt          DateTime?
+  rejectedBy          String?
+  rejectedAt          DateTime?
+  claimedBy           String?
+  claimedAt           DateTime?
+  dispatchedAt        DateTime?
+  failureCode         String?
+  failureMessage      String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  guest       Guest        @relation(fields: [guestId], references: [id])
+  run         AgentRun?    @relation(fields: [runId], references: [id])
+  reward      Reward?      @relation(fields: [rewardId], references: [id])
+  serviceCase ServiceCase? @relation(fields: [serviceCaseId], references: [id])
+
+  @@index([status, createdAt])
+  @@index([guestId, createdAt])
+}
+
+model IntegrationLog {
+  id          String   @id @default(cuid())
+  provider    String // GEMINI | BREVO | SHEETS
+  operation   String
+  status      String // OK | ERROR | SIMULATED
+  mode        String // FIXTURE | LIVE
+  receiptMeta String? // sanitised: ids and counts only, never PII or secrets
+  rowCount    Int?
+  message     String?
+  createdAt   DateTime @default(now())
+
+  @@index([provider, createdAt])
+}
+
+// Cooperative lease so the worker and a manual run cannot evaluate concurrently.
+model JobLease {
+  key       String   @id
+  owner     String
+  expiresAt DateTime
+  updatedAt DateTime @updatedAt
+}
