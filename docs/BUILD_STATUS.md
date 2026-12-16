@@ -932,3 +932,49 @@ No Resend account or key has existed in this environment. **No call has been mad
 One documented claim could not be confirmed: whether the shared `onboarding@resend.dev` sender can only deliver to the account owner's own address. Resend's domain and quota pages do not state it. `docs/04-integration-setup.md` §2 therefore says a domain may need verifying if a send is refused, rather than asserting the restriction. This does not weaken safety — the dispatcher enforces the single-recipient allowlist itself regardless of what the provider permits.
 
 **Next action for the operator:** create a Resend account (GitHub sign-in avoids the email round trip that broke Brevo), follow `docs/04-integration-setup.md` §2, then run Settings → Integrations → Check connections. That is read-only and sends nothing.
+
+---
+
+# Deployment fixes and login redesign (2026-12-16)
+
+## 1. "Request origin is not allowed" behind a proxy
+
+**Symptom:** every mutation on the Vercel deployment returned 403, starting with sign-in.
+
+**Cause:** `assertSameOrigin` compared the browser's `Origin` against `APP_BASE_URL` alone. On Vercel the public host is not that value — and preview deployments get a fresh hostname on every push — so the app rejected its own forms.
+
+**Fix:** `src/server/http/request.ts` now builds an allowed-origin set from `APP_BASE_URL` *plus* the host the request actually arrived on (`x-forwarded-host`/`host` with `x-forwarded-proto`). Referer and host fallbacks use the same set.
+
+Trusting the forwarded host is safe for this check: it is only ever compared against `Origin`, and a browser will not let a page on another site set either header. A cross-site POST still arrives with the attacker's `Origin` and the genuine forwarded host, and is still refused — asserted by a new test in `tests/unit/http.test.ts`.
+
+`APP_BASE_URL` still has to be set correctly in the deployment environment: QR codes encode it, and the session cookie's `secure` flag is derived from it.
+
+## 2. Provider credentials leaked into the browser suite
+
+**Symptom:** 8 failures in `integrations.spec.ts`, all in tests named "without credentials", after real Resend and Google Sheets values were added to `.env.local`.
+
+**Cause:** `playwright.config.ts` blanked `GEMINI_API_KEY` for the test web server but no other provider variable, so the rest of `.env.local` reached it. Beyond the red tests this was a safety hole — the Sheets specs would have called a real spreadsheet.
+
+**Fix:** the `webServer.env` block now blanks every provider credential and pins `DEMO_MODE=demo` / `LIVE_SENDING_ENABLED=false`. Not a product change; the suite now matches what its own comment always claimed.
+
+## 3. Login page
+
+Rebuilt `src/app/login/page.tsx` as a two-panel layout: a solid accent-green venue panel (wordmark, `Staff workspace` eyebrow, serif venue name, three plain statements of what the workspace does) beside the form on a bordered white surface. No gradient, no glass, no illustration, no fabricated figures.
+
+The panel reads only from configuration, never the database — this is the page an operator lands on when something is already wrong, so it must render when the database does not answer. The demo/live chip comes from `getConfig()`.
+
+On a phone the capability list is hidden so the form stays above the fold; verified at 390×844. Checked at 390 / 768 / 1440 with no horizontal overflow. Palette unchanged, so the contrast assertions in `accessibility.spec.ts` still hold: `--color-accent-pale` on `--color-accent` is 6.4:1, white on accent 7.6:1.
+
+## Gate
+
+| Check | Command | Result |
+|---|---|---|
+| Typecheck | `npm run typecheck` | PASS, no output |
+| Lint | `npm run lint` | PASS, no findings |
+| Unit | `npm test` | **268 passed, 19 files** (267 + the proxied-origin test) |
+| Build | `npm run build` | PASS |
+| E2E | `npm run test:e2e` | **153 passed, 1 skipped** |
+
+## Still blocking the Vercel deployment
+
+The origin fix unblocks the request, not the deployment. SQLite remains incompatible with the platform: `prisma/*.db` is git-ignored so no database file is deployed, and a serverless filesystem would not persist one anyway. Sign-in will now reach `staffUser.findUnique` and fail there. Postgres plus a cron route in place of `npm run worker` is the real fix; see the deployment section of `README.md`.

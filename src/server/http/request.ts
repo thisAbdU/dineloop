@@ -10,15 +10,43 @@ export const MAX_BODY_BYTES = 16 * 1024;
  * cookies, so this is defence in depth rather than the only control — but a
  * cross-site form post must not reach a handler.
  */
+/**
+ * Origins a mutation may come from: the configured base URL, plus the host the
+ * request actually arrived on.
+ *
+ * The second entry exists for proxied deployments. Behind Vercel the public
+ * host is not APP_BASE_URL — preview deployments get a fresh hostname on every
+ * push — so comparing only against configuration rejects the app's own forms.
+ *
+ * Trusting the forwarded host costs nothing here: it is only ever compared
+ * against Origin, and a browser will not let a page on another site set either
+ * X-Forwarded-Host or Origin. A cross-site POST still arrives with the
+ * attacker's Origin and the real forwarded host, and is still refused.
+ */
+function allowedOrigins(request: Request): Set<string> {
+  const origins = new Set([new URL(getConfig().APP_BASE_URL).origin]);
+
+  const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host');
+  if (host) {
+    const proto = request.headers.get('x-forwarded-proto') ?? 'https';
+    try {
+      origins.add(new URL(`${proto}://${host}`).origin);
+    } catch {
+      // A malformed host header simply contributes no allowed origin.
+    }
+  }
+  return origins;
+}
+
 export function assertSameOrigin(request: Request): void {
   const method = request.method.toUpperCase();
   if (method === 'GET' || method === 'HEAD' || method === 'OPTIONS') return;
 
   const origin = request.headers.get('origin');
-  const expected = new URL(getConfig().APP_BASE_URL).origin;
+  const expected = allowedOrigins(request);
 
   if (origin) {
-    if (origin !== expected) throw forbidden('Request origin is not allowed.');
+    if (!expected.has(origin)) throw forbidden('Request origin is not allowed.');
     return;
   }
 
@@ -28,7 +56,7 @@ export function assertSameOrigin(request: Request): void {
   const referer = request.headers.get('referer');
   if (referer) {
     try {
-      if (new URL(referer).origin !== expected) throw forbidden('Request origin is not allowed.');
+      if (!expected.has(new URL(referer).origin)) throw forbidden('Request origin is not allowed.');
       return;
     } catch (error) {
       if (error instanceof AppError) throw error;
@@ -36,9 +64,12 @@ export function assertSameOrigin(request: Request): void {
     }
   }
 
-  const host = request.headers.get('host');
-  if (host && host !== new URL(getConfig().APP_BASE_URL).host) {
-    throw forbidden('Request origin is not allowed.');
+  // Neither header present: a non-browser client. The host it addressed is
+  // allowed by construction above, so only an unrecognised one is refused.
+  const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host');
+  if (host) {
+    const hosts = new Set([...expected].map((entry) => new URL(entry).host));
+    if (!hosts.has(host)) throw forbidden('Request origin is not allowed.');
   }
 }
 

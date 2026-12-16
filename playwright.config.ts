@@ -45,12 +45,23 @@ export default defineConfig({
     env: {
       DATABASE_URL: E2E_DATABASE_URL,
       ADMIN_PASSWORD_HASH: E2E_STAFF_PASSWORD_HASH_ENV,
-      // Blanked deliberately, even when the developer has a real key in
-      // .env.local. Browser tests assert the fixture decider's behaviour and
-      // must not depend on a third-party service for their result — nor spend
-      // its quota, nor go red because a model is briefly overloaded. Live
-      // provider verification is `npm run verify:gemini`.
+      // Every provider credential is blanked deliberately, even when the
+      // developer has real ones in .env.local. Browser tests assert the
+      // unconfigured and fixture behaviour; they must not depend on a third
+      // party for their result, spend its quota, go red because a model is
+      // briefly overloaded, or — for Sheets and Resend — reach a real account
+      // at all. Live provider verification is `npm run verify:gemini` and the
+      // Check connections button, never this suite.
       GEMINI_API_KEY: '',
+      GOOGLE_APPLICATION_CREDENTIALS: '',
+      GOOGLE_SHEET_ID: '',
+      RESEND_API_KEY: '',
+      RESEND_SENDER_EMAIL: '',
+      RESEND_SEGMENT_ID: '',
+      LIVE_TEST_EMAIL: '',
+      // Belt and braces: even with a key present, no live send may be attempted.
+      DEMO_MODE: 'demo',
+      LIVE_SENDING_ENABLED: 'false',
     },
     timeout: 120_000,
   },

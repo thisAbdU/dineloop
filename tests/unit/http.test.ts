@@ -29,6 +29,23 @@ describe('same-origin guard', () => {
     expect(() => assertSameOrigin(request)).toThrow(/origin is not allowed/);
   });
 
+  it('allows the proxied host a deployment actually serves, but not a forged origin on it', () => {
+    const proxied = (origin: string) =>
+      new Request('http://localhost:3000/api/test', {
+        method: 'POST',
+        headers: {
+          'content-type': 'application/json',
+          origin,
+          'x-forwarded-host': 'dineloop-abc123.vercel.app',
+          'x-forwarded-proto': 'https',
+        },
+        body: '{}',
+      });
+
+    expect(() => assertSameOrigin(proxied('https://dineloop-abc123.vercel.app'))).not.toThrow();
+    expect(() => assertSameOrigin(proxied('https://evil.example'))).toThrow(/origin is not allowed/);
+  });
+
   it('never blocks a read', () => {
     const request = new Request('http://localhost:3000/api/test', {
       method: 'GET',
