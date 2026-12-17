@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, type ReactNode } from 'react';
+import { useT } from '@/i18n/client';
 
 /**
  * Bottom sheet over the native <dialog> element.
@@ -23,6 +24,7 @@ export function Sheet({
   children: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const t = useT();
 
   useEffect(() => {
     const dialog = ref.current;
@@ -57,9 +59,9 @@ export function Sheet({
           <button
             type="button"
             onClick={onClose}
-            className="-mr-2 -mt-1 min-h-[44px] min-w-[44px] rounded-[var(--radius-guest-pill)] px-3 text-base text-secondary transition-colors duration-150 hover:bg-accent-pale hover:text-ink"
+            className="-me-2 -mt-1 min-h-[44px] min-w-[44px] rounded-[var(--radius-guest-pill)] px-3 text-base text-secondary transition-colors duration-150 hover:bg-accent-pale hover:text-ink"
           >
-            Close
+            {t('common.actions.close')}
           </button>
         </header>
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">{children}</div>

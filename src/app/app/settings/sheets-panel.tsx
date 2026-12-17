@@ -3,6 +3,8 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui';
+import { useT } from '@/i18n/client';
+import type { MessageKey } from '@/i18n/en';
 
 type Issue = { row: number; column: string; message: string };
 type Change = { externalKey: string; name: string; kind: string; details: string[] };
@@ -29,6 +31,7 @@ export function SheetsPanel({ configured }: { configured: boolean }) {
   const [values, setValues] = useState<ReportValues | null>(null);
   const [exported, setExported] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+  const t = useT();
 
   async function post(url: string, body: unknown) {
     const response = await fetch(url, {
@@ -39,7 +42,7 @@ export function SheetsPanel({ configured }: { configured: boolean }) {
     const parsed = (await response.json().catch(() => null)) as Record<string, unknown> | null;
     if (!response.ok) {
       const failure = parsed?.error as { message?: string } | undefined;
-      throw new Error(failure?.message ?? 'That request failed.');
+      throw new Error(failure?.message ?? t('staff.settings.requestFailed'));
     }
     return parsed ?? {};
   }
@@ -55,13 +58,20 @@ export function SheetsPanel({ configured }: { configured: boolean }) {
       } else {
         const result = body as { created?: number; updated?: number; unchanged?: number; untouched?: number };
         setApplied(
-          `${result.created ?? 0} added · ${result.updated ?? 0} updated · ${result.unchanged ?? 0} unchanged · ${result.untouched ?? 0} left untouched`,
+          t('staff.settings.import.applied', {
+            created: t.number(result.created ?? 0),
+            updated: t.number(result.updated ?? 0),
+            unchanged: t.number(result.unchanged ?? 0),
+            untouched: t.number(result.untouched ?? 0),
+          }),
         );
         setPreview(null);
         router.refresh();
       }
     } catch (error) {
-      setImportError(error instanceof Error ? error.message : 'The import failed.');
+      setImportError(
+        error instanceof Error ? error.message : t('staff.settings.import.failed'),
+      );
     } finally {
       setImportBusy(false);
     }
@@ -78,11 +88,18 @@ export function SheetsPanel({ configured }: { configured: boolean }) {
       } else {
         const result = body as { updatedCells?: number; updatedRange?: string; rowCount?: number };
         setExported(
-          `Wrote ${result.rowCount ?? 0} row(s), ${result.updatedCells ?? 0} cells to ${result.updatedRange ?? 'the report tab'}`,
+          t('staff.settings.export.done', {
+            rows: t.number(result.rowCount ?? 0),
+            cells: t.number(result.updatedCells ?? 0),
+            // An A1 range is a spreadsheet address, reported as the API gave it.
+            range: result.updatedRange ?? t('staff.settings.export.defaultRange'),
+          }),
         );
       }
     } catch (error) {
-      setExportError(error instanceof Error ? error.message : 'The export failed.');
+      setExportError(
+        error instanceof Error ? error.message : t('staff.settings.export.failed'),
+      );
     } finally {
       setExportBusy(false);
     }
@@ -91,27 +108,24 @@ export function SheetsPanel({ configured }: { configured: boolean }) {
   return (
     <div className="flex flex-col gap-6">
       <section>
-        <h3 className="text-base font-semibold text-ink">Import the menu</h3>
+        <h3 className="text-base font-semibold text-ink">{t('staff.settings.import.title')}</h3>
         <p className="mt-1 max-w-[70ch] text-sm text-secondary">
-          Reads the <code>Menu</code> tab. Nothing is written until you confirm, one invalid row blocks the
-          whole import, and an item missing from the sheet is left exactly as it is — never deleted.
+          {t('staff.settings.import.description')}
         </p>
 
         <div className="mt-3 flex flex-wrap gap-2">
           <Button onClick={() => runImport('preview')} disabled={importBusy || !configured}>
-            {importBusy ? 'Reading…' : 'Preview import'}
+            {importBusy ? t('staff.settings.import.reading') : t('staff.settings.import.preview')}
           </Button>
           {preview?.valid ? (
             <Button variant="primary" onClick={() => runImport('apply')} disabled={importBusy}>
-              Apply {preview.rowCount} row(s)
+              {t('staff.settings.import.apply', { count: t.number(preview.rowCount) })}
             </Button>
           ) : null}
         </div>
 
         {!configured ? (
-          <p className="mt-2 text-sm text-warning">
-            Not configured. Set GOOGLE_APPLICATION_CREDENTIALS and GOOGLE_SHEET_ID to enable this.
-          </p>
+          <p className="mt-2 text-sm text-warning">{t('staff.settings.import.notConfigured')}</p>
         ) : null}
 
         {preview ? (
@@ -119,12 +133,18 @@ export function SheetsPanel({ configured }: { configured: boolean }) {
             {preview.issues.length > 0 ? (
               <>
                 <p className="text-base font-medium text-danger">
-                  {preview.issues.length} problem(s). Nothing will be imported until they are fixed.
+                  {t('staff.settings.import.problems', { count: t.number(preview.issues.length) })}
                 </p>
                 <ul className="mt-2 max-h-56 overflow-y-auto text-sm text-secondary">
                   {preview.issues.map((issue, index) => (
                     <li key={`${issue.row}-${issue.column}-${index}`} className="py-0.5">
-                      Row {issue.row}, {issue.column}: {issue.message}
+                      {/* Column headers and validation details come from the
+                          spreadsheet and the importer: reported as written. */}
+                      {t('staff.settings.import.issue', {
+                        row: t.number(issue.row),
+                        column: issue.column,
+                        message: issue.message,
+                      })}
                     </li>
                   ))}
                 </ul>
@@ -132,15 +152,24 @@ export function SheetsPanel({ configured }: { configured: boolean }) {
             ) : (
               <>
                 <p className="text-base text-ink">
-                  {preview.rowCount} row(s) valid · {preview.untouched} existing item(s) untouched
+                  {t('staff.settings.import.valid', {
+                    count: t.number(preview.rowCount),
+                    untouched: t.number(preview.untouched),
+                  })}
                 </p>
                 <ul className="mt-2 max-h-56 overflow-y-auto divide-y divide-border text-sm">
                   {preview.changes.map((change) => (
                     <li key={change.externalKey} className="py-1.5">
-                      <span className="text-ink">{change.name}</span>{' '}
+                      <span dir="auto" className="text-ink">
+                        {change.name}
+                      </span>{' '}
                       <span className="text-secondary">
-                        — {change.kind.toLowerCase()}
-                        {change.details.length > 0 ? `: ${change.details.join(', ')}` : ''}
+                        {change.details.length > 0
+                          ? t('staff.settings.import.changeDetails', {
+                              kind: changeKind(t, change.kind),
+                              details: change.details.join(', '),
+                            })
+                          : t('staff.settings.import.change', { kind: changeKind(t, change.kind) })}
                       </span>
                     </li>
                   ))}
@@ -163,17 +192,15 @@ export function SheetsPanel({ configured }: { configured: boolean }) {
       </section>
 
       <section className="border-t border-border pt-5">
-        <h3 className="text-base font-semibold text-ink">Export the retention report</h3>
+        <h3 className="text-base font-semibold text-ink">{t('staff.settings.export.title')}</h3>
         <p className="mt-1 max-w-[70ch] text-sm text-secondary">
-          One row per business date at the venue timezone, written to the <code>RetentionReport</code> tab.
-          Aggregate counts only — no names, addresses, comments or reward codes leave this machine.
-          Accepted and simulated follow-ups are counted in separate columns.
+          {t('staff.settings.export.description')}
         </p>
 
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <div className="flex flex-col gap-1.5">
             <label htmlFor="report-days" className="text-sm font-medium text-ink">
-              Days
+              {t('staff.settings.export.days')}
             </label>
             <input
               id="report-days"
@@ -182,15 +209,16 @@ export function SheetsPanel({ configured }: { configured: boolean }) {
               max={90}
               value={days}
               onChange={(event) => setDays(Number(event.target.value))}
+              dir="ltr"
               className="min-h-[44px] w-24 rounded-[var(--radius-control)] border border-border bg-surface px-3 text-base tabular-nums text-ink"
             />
           </div>
           <Button onClick={() => runExport('preview')} disabled={exportBusy}>
-            {exportBusy ? 'Building…' : 'Preview rows'}
+            {exportBusy ? t('staff.settings.export.building') : t('staff.settings.export.preview')}
           </Button>
           {values && values.length > 1 ? (
             <Button variant="primary" onClick={() => runExport('export')} disabled={exportBusy || !configured}>
-              Export to the sheet
+              {t('staff.settings.export.run')}
             </Button>
           ) : null}
         </div>
@@ -199,9 +227,12 @@ export function SheetsPanel({ configured }: { configured: boolean }) {
           <div className="mt-4 overflow-x-auto rounded-[var(--radius-panel)] border border-border">
             <table className="w-full min-w-[720px] border-collapse text-sm">
               <thead>
-                <tr className="border-b border-border text-left text-secondary">
+                <tr className="border-b border-border text-start text-secondary">
+                  {/* The exported column headers, exactly as written to the
+                      spreadsheet — translating them here would misreport what
+                      the sheet actually receives. */}
                   {(values[0] ?? []).map((heading) => (
-                    <th key={heading} scope="col" className="px-3 py-2 font-medium">
+                    <th key={heading} scope="col" dir="ltr" className="px-3 py-2 font-medium">
                       {heading}
                     </th>
                   ))}
@@ -211,7 +242,7 @@ export function SheetsPanel({ configured }: { configured: boolean }) {
                 {values.slice(1).map((row, index) => (
                   <tr key={index} className="border-b border-border last:border-b-0">
                     {row.map((cell, column) => (
-                      <td key={column} className="px-3 py-1.5 tabular-nums">
+                      <td key={column} dir="ltr" className="px-3 py-1.5 tabular-nums">
                         {cell}
                       </td>
                     ))}
@@ -235,4 +266,11 @@ export function SheetsPanel({ configured }: { configured: boolean }) {
       </section>
     </div>
   );
+}
+
+/** CREATE/UPDATE/UNCHANGED to a word; anything new falls back to the raw kind. */
+function changeKind(t: ReturnType<typeof useT>, kind: string): string {
+  const key = `staff.settings.import.changeKind.${kind}` as MessageKey;
+  const label = t(key);
+  return label === key ? kind.toLowerCase() : label;
 }

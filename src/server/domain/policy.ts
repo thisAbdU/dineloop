@@ -31,7 +31,7 @@ const AUDITED_FIELDS = Object.keys(policyUpdateSchema.shape) as Array<keyof Poli
 
 export async function loadPolicy(restaurantId: string, { prisma = db() }: { prisma?: PrismaClient } = {}) {
   const policy = await prisma.policy.findUnique({ where: { restaurantId } });
-  if (!policy) throw notFound('This venue has no policy configured.');
+  if (!policy) throw notFound('errors.venue.noPolicy');
   return policy;
 }
 
@@ -51,7 +51,7 @@ export async function updatePolicy(
 ): Promise<PolicyChange[]> {
   return prisma.$transaction(async (tx) => {
     const policy = await tx.policy.findUnique({ where: { restaurantId: params.restaurantId } });
-    if (!policy) throw notFound('This venue has no policy configured.');
+    if (!policy) throw notFound('errors.venue.noPolicy');
 
     const changes: PolicyChange[] = [];
     for (const field of AUDITED_FIELDS) {

@@ -22,7 +22,7 @@ export async function POST(request: Request) {
     const { mode } = await readJson(request, bodySchema);
     const config = sheetsConfigFromEnv();
     if (!config) {
-      throw badRequest('Google Sheets is not configured. Set GOOGLE_APPLICATION_CREDENTIALS and GOOGLE_SHEET_ID.');
+      throw badRequest('errors.sheets.notConfigured');
     }
 
     const restaurant = await getDemoRestaurant();
@@ -43,10 +43,12 @@ export async function POST(request: Request) {
     return NextResponse.json(result);
   } catch (error) {
     if (error instanceof SheetsError) {
-      return toErrorResponse(new AppError('BAD_REQUEST', `${error.code}: ${error.message}`));
-    }
-    if (error instanceof Error && error.message.startsWith('Import blocked')) {
-      return toErrorResponse(new AppError('UNPROCESSABLE', error.message));
+      return toErrorResponse(
+        // A provider code and message: reported, not translated.
+        new AppError('BAD_REQUEST', 'errors.sheets.provider', {
+          params: { code: error.code, message: error.message },
+        }),
+      );
     }
     return toErrorResponse(error);
   }

@@ -198,6 +198,10 @@ export async function runRetentionCheck(
           snapshot: candidate.snapshot,
           offerTerms: policy.offerTerms,
           restaurantName: restaurant.name,
+          // The recipient's own language, never the operator's: the person
+          // reading this message is the guest, and nobody else's interface
+          // setting gets to choose what language they are written to in.
+          locale: candidate.locale,
         });
         assertDecisionIsPermitted(decision, candidate.snapshot.eligibleActions);
       } catch (error) {
@@ -403,8 +407,8 @@ export async function approveAction(
     where: { id: params.actionId },
     select: { id: true, status: true, type: true },
   });
-  if (!action) throw conflict('That follow-up was not found.');
-  if (action.status !== 'PENDING_APPROVAL') throw conflict('That follow-up has already been handled.');
+  if (!action) throw conflict('errors.action.notFound');
+  if (action.status !== 'PENDING_APPROVAL') throw conflict('errors.action.alreadyHandled');
 
   // Approval moves it to READY; dispatchAction re-runs every policy check
   // against committed state, so approving cannot bypass policy.

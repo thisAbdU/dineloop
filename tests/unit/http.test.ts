@@ -19,14 +19,14 @@ describe('same-origin guard', () => {
   it('allows a same-origin mutation and blocks a cross-site one', () => {
     expect(() => assertSameOrigin(post({ name: 'ok', count: 1 }))).not.toThrow();
     expect(() => assertSameOrigin(post({ name: 'ok', count: 1 }, { origin: 'https://evil.example' }))).toThrow(
-      /origin is not allowed/,
+      /errors\.http\.origin/,
     );
   });
 
   it('falls back to the referer when no origin header is present', () => {
     const headers = new Headers({ 'content-type': 'application/json', referer: 'https://evil.example/page' });
     const request = new Request('http://localhost:3000/api/test', { method: 'POST', headers, body: '{}' });
-    expect(() => assertSameOrigin(request)).toThrow(/origin is not allowed/);
+    expect(() => assertSameOrigin(request)).toThrow(/errors\.http\.origin/);
   });
 
   it('allows the proxied host a deployment actually serves, but not a forged origin on it', () => {
@@ -43,7 +43,7 @@ describe('same-origin guard', () => {
       });
 
     expect(() => assertSameOrigin(proxied('https://dineloop-abc123.vercel.app'))).not.toThrow();
-    expect(() => assertSameOrigin(proxied('https://evil.example'))).toThrow(/origin is not allowed/);
+    expect(() => assertSameOrigin(proxied('https://evil.example'))).toThrow(/errors\.http\.origin/);
   });
 
   it('never blocks a read', () => {
@@ -93,22 +93,53 @@ describe('body reading', () => {
 
 describe('error responses', () => {
   it('returns the code and public message for a known error', async () => {
-    const response = toErrorResponse(new AppError('NOT_FOUND', 'That order was not found.'));
+    const response = await toErrorResponse(new AppError('NOT_FOUND', 'errors.order.notFound'));
     expect(response.status).toBe(404);
+    // The key travels with the rendered message, so a client can word it in
+    // the reader's language without parsing the English sentence.
     await expect(response.json()).resolves.toEqual({
-      error: { code: 'NOT_FOUND', message: 'That order was not found.' },
+      error: {
+        code: 'NOT_FOUND',
+        message: 'That order was not found.',
+        messageKey: 'errors.order.notFound',
+      },
     });
   });
 
+  it('renders a known error in the requested locale', async () => {
+    const response = await toErrorResponse(new AppError('NOT_FOUND', 'errors.order.notFound'), 'ar');
+    const body = (await response.json()) as { error: { message: string; messageKey: string } };
+
+    expect(body.error.messageKey).toBe('errors.order.notFound');
+    expect(body.error.message).toBe('لم يتم العثور على هذا الطلب.');
+  });
+
+  it('interpolates error parameters', async () => {
+    const response = await toErrorResponse(
+      new AppError('BAD_REQUEST', 'errors.order.maxQuantity', { params: { max: 10 } }),
+    );
+    const body = (await response.json()) as { error: { message: string } };
+
+    expect(body.error.message).toContain('10');
+  });
+
   it('never leaks an internal message or stack', async () => {
-    const response = toErrorResponse(new Error('connect ECONNREFUSED /tmp/secret.sock: password=hunter2'));
+    const response = await toErrorResponse(
+      new Error('connect ECONNREFUSED /tmp/secret.sock: password=hunter2'),
+    );
     expect(response.status).toBe(500);
 
     const body = await response.json();
     const serialised = JSON.stringify(body);
     expect(serialised).not.toContain('hunter2');
     expect(serialised).not.toContain('ECONNREFUSED');
-    expect(body).toEqual({ error: { code: 'INTERNAL', message: 'Something went wrong. Please try again.' } });
+    expect(body).toEqual({
+      error: {
+        code: 'INTERNAL',
+        message: 'Something went wrong. Please try again.',
+        messageKey: 'errors.INTERNAL',
+      },
+    });
   });
 });
 
@@ -120,7 +151,7 @@ describe('rate limiting', () => {
     for (let attempt = 0; attempt < limit.limit; attempt += 1) {
       expect(() => checkRateLimit('guestJoin', 'ip-1', limit, 1000)).not.toThrow();
     }
-    expect(() => checkRateLimit('guestJoin', 'ip-1', limit, 1000)).toThrow(/Too many attempts/);
+    expect(() => checkRateLimit('guestJoin', 'ip-1', limit, 1000)).toThrow(/errors\.http\.rateLimited/);
   });
 
   it('counts each client separately and resets after the window', () => {

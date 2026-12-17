@@ -53,7 +53,10 @@ export async function placeOrder(
   }
   for (const [menuItemId, quantity] of quantities) {
     if (quantity > MAX_LINE_QUANTITY) {
-      throw badRequest(`You can order at most ${MAX_LINE_QUANTITY} of any one item.`, { menuItemId });
+      throw badRequest('errors.order.maxQuantity', {
+        params: { max: MAX_LINE_QUANTITY },
+        details: { menuItemId },
+      });
     }
   }
 
@@ -62,14 +65,14 @@ export async function placeOrder(
     select: { id: true, name: true, priceMinor: true },
   });
   if (items.length !== quantities.size) {
-    throw badRequest('One of those items is no longer available. Please refresh the menu.');
+    throw badRequest('errors.order.itemUnavailable');
   }
 
   const table = await prisma.restaurantTable.findFirst({
     where: { id: tableId, restaurantId },
     select: { id: true },
   });
-  if (!table) throw notFound('That table was not found.');
+  if (!table) throw notFound('errors.table.notFound');
 
   const lines = items.map((item) => {
     const quantity = quantities.get(item.id) ?? 0;
@@ -83,7 +86,7 @@ export async function placeOrder(
   });
 
   const totalMinor = sumMinor(lines.map((line) => line.lineTotal));
-  if (totalMinor > MAX_ORDER_TOTAL_MINOR) throw badRequest('That order is too large to submit here.');
+  if (totalMinor > MAX_ORDER_TOTAL_MINOR) throw badRequest('errors.order.tooLarge');
 
   try {
     const order = await prisma.order.create({
@@ -145,15 +148,15 @@ export async function completeOrder(
       where: { id: params.orderId, restaurantId: params.restaurantId },
       select: { id: true, guestId: true, status: true, totalMinor: true },
     });
-    if (!order) throw notFound('That order was not found.');
-    if (order.status === 'COMPLETED') throw conflict('That order is already completed.');
-    if (order.status === 'CANCELLED') throw conflict('That order was cancelled.');
+    if (!order) throw notFound('errors.order.notFound');
+    if (order.status === 'COMPLETED') throw conflict('errors.order.alreadyCompleted');
+    if (order.status === 'CANCELLED') throw conflict('errors.order.wasCancelled');
 
     const claimed = await tx.order.updateMany({
       where: { id: order.id, status: 'PLACED' },
       data: { status: 'COMPLETED', completedAt: now },
     });
-    if (claimed.count !== 1) throw conflict('That order is already completed.');
+    if (claimed.count !== 1) throw conflict('errors.order.alreadyCompleted');
 
     let visitId: string | null = null;
     if (order.guestId) {
@@ -181,7 +184,7 @@ export async function cancelOrder(
     where: { id: params.orderId, restaurantId: params.restaurantId, status: 'PLACED' },
     data: { status: 'CANCELLED', cancelledAt: clock.now() },
   });
-  if (claimed.count !== 1) throw conflict('Only an order that is still open can be cancelled.');
+  if (claimed.count !== 1) throw conflict('errors.order.onlyOpenCancellable');
 }
 
 export interface OrderQueueRow {

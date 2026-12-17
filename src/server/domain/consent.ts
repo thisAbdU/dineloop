@@ -18,7 +18,7 @@ export async function setMarketingConsent(
   const now = clock.now();
   await prisma.$transaction(async (tx) => {
     const guest = await tx.guest.findUnique({ where: { id: params.guestId }, select: { id: true } });
-    if (!guest) throw notFound('Guest not found.');
+    if (!guest) throw notFound('errors.guest.notFound');
 
     await tx.consentEvent.create({
       data: {

@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { DEFAULT_LOCALE, type Locale } from '@/i18n/locale';
 import type { PrismaClient } from '@/server/db/client';
 import { db } from '@/server/db/client';
 import type { Clock } from '@/server/clock';
@@ -16,8 +17,10 @@ export function normalizeEmail(email: string): string {
 }
 
 export const enrolmentSchema = z.object({
-  name: z.string().trim().min(1, 'Please enter a first name.').max(60),
-  email: z.email('Please enter a valid email address.').max(254),
+  // The message is a dictionary key: the field error is worded where the
+  // locale is known, not here.
+  name: z.string().trim().min(1, 'errors.validation.firstName').max(60),
+  email: z.email('errors.validation.email').max(254),
   marketingOptIn: z.boolean().default(false),
   birthdayMonth: z.number().int().min(1).max(12).nullish(),
   birthdayDay: z.number().int().min(1).max(31).nullish(),
@@ -44,6 +47,13 @@ export async function enrolGuest(
     restaurantId: string;
     sessionId: string;
     input: EnrolmentInput;
+    /**
+     * The language the guest was reading when they enrolled. Stored as their
+     * communication preference, and the only thing that decides the language
+     * of a later follow-up. Defaults when the caller does not supply one, so
+     * nothing is ever guessed from a name or an address.
+     */
+    locale?: Locale;
   },
   { prisma = db(), clock = systemClock }: { prisma?: PrismaClient; clock?: Clock } = {},
 ): Promise<EnrolmentResult> {
@@ -56,17 +66,17 @@ export async function enrolGuest(
     select: { id: true, guestId: true, restaurantId: true, revokedAt: true, expiresAt: true },
   });
   if (!session || session.revokedAt !== null || session.expiresAt <= now) {
-    throw new AppError('UNAUTHENTICATED', 'Your session has expired. Reload the menu and try again.');
+    throw new AppError('UNAUTHENTICATED', 'errors.auth.sessionExpiredReload');
   }
   if (session.restaurantId !== restaurantId) {
-    throw new AppError('FORBIDDEN', 'This session belongs to a different venue.');
+    throw new AppError('FORBIDDEN', 'errors.auth.wrongVenue');
   }
   if (session.guestId) {
-    throw conflict('This device is already signed in to a guest profile.');
+    throw conflict('errors.guest.sessionHasProfile');
   }
 
   const policy = await prisma.policy.findUnique({ where: { restaurantId } });
-  if (!policy) throw notFound('This venue is not configured yet.');
+  if (!policy) throw notFound('errors.venue.notConfigured');
 
   const existing = await prisma.guest.findUnique({
     where: { restaurantId_normalizedEmail: { restaurantId, normalizedEmail } },
@@ -75,7 +85,7 @@ export async function enrolGuest(
   if (existing) {
     // Neutral, non-enumerating: the same message is safe whether or not the
     // address is in use, and no profile data is returned.
-    throw conflict('We could not start a new profile with that email. Please ask a member of staff.');
+    throw conflict('errors.guest.enrolmentFailed');
   }
 
   const result = await prisma.$transaction(async (tx) => {
@@ -85,6 +95,7 @@ export async function enrolGuest(
         name: input.name.trim(),
         normalizedEmail,
         marketingOptIn: input.marketingOptIn,
+        locale: params.locale ?? DEFAULT_LOCALE,
         birthdayMonth: input.birthdayMonth ?? null,
         birthdayDay: input.birthdayDay ?? null,
         createdAt: now,
@@ -115,7 +126,7 @@ export async function enrolGuest(
     // Another request bound this session first. The guest row and reward are
     // already committed, so surface a conflict rather than silently continuing
     // with a session that points somewhere else.
-    throw conflict('This device is already signed in to a guest profile.');
+    throw conflict('errors.guest.sessionHasProfile');
   }
 
   return result;

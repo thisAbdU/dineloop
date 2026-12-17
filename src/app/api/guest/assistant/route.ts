@@ -7,6 +7,7 @@ import { requireTableBySlug } from '@/server/domain/menu';
 import { toErrorResponse } from '@/server/http/errors';
 import { assertSameOrigin, clientKey, readJson } from '@/server/http/request';
 import { RATE_LIMITS, checkRateLimit } from '@/server/http/rate-limit';
+import { getLocale } from '@/i18n/server';
 
 const bodySchema = menuQuestionSchema.extend({ tableSlug: z.string().trim().min(1).max(64) });
 
@@ -36,7 +37,9 @@ export async function POST(request: Request) {
     const table = await requireTableBySlug(tableSlug);
 
     const result = await askMenuAssistant(
-      { restaurantId: table.restaurantId, question },
+      // The diner's own selected language, read from their cookie — not a
+      // stored profile, and not the operator's workspace language.
+      { restaurantId: table.restaurantId, question, locale: await getLocale() },
       { provider: await resolveProvider() },
     );
 

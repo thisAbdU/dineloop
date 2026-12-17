@@ -1,3 +1,4 @@
+import { toLocale, type Locale } from '@/i18n/locale';
 import { createHash } from 'node:crypto';
 import type { PrismaClient } from '@/server/db/client';
 import { db } from '@/server/db/client';
@@ -37,6 +38,12 @@ export interface CandidateSnapshot {
 export interface Candidate {
   /** Server-side only. Deliberately absent from `snapshot`. */
   guestId: string;
+  /**
+   * The guest's stored communication language. Server-side only and kept out
+   * of `snapshot` with everything else identifying: it decides which language
+   * the model is asked to write in, and is never part of what the model sees.
+   */
+  locale: Locale;
   snapshot: CandidateSnapshot;
   /** Concrete, enumerated reasons — recorded whether or not a model is called. */
   reasonCodes: ReasonCode[];
@@ -82,6 +89,7 @@ export async function buildCandidateSnapshot(
       id: true,
       marketingOptIn: true,
       normalizedEmail: true,
+      locale: true,
       visits: { orderBy: { completedAt: 'desc' }, select: { id: true, completedAt: true } },
       rewards: {
         orderBy: { issuedAt: 'desc' },
@@ -162,6 +170,7 @@ export async function buildCandidateSnapshot(
 
     return {
       guestId: guest.id,
+      locale: toLocale(guest.locale),
       snapshot: {
         ref: pseudonymFor(guest.id),
         completedVisits: guest.visits.length,
@@ -223,6 +232,7 @@ export async function buildCandidateSnapshot(
 
   return {
     guestId: guest.id,
+    locale: toLocale(guest.locale),
     snapshot: {
       ref: pseudonymFor(guest.id),
       completedVisits: guest.visits.length,

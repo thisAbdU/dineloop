@@ -19,6 +19,8 @@ Initial state: research/design supplied; no app implementation, no credentials v
 | 05 Integrations | COMPLETE (adapters + mocked) / BLOCKED (live) | 2026-12-15, email adapter re-pointed to Resend 2026-12-16. Gate re-run after the swap: typecheck, lint, 267 unit tests, build, 153/153 Playwright. Resend and Sheets adapters, menu import, report export and setup docs all done. **No live provider call has ever been made.** See Phase 05 record and the provider-swap record below. |
 | 06 Design and QA | COMPLETE | 2026-12-15. Gate green: typecheck, lint, 260 unit tests, build, 153/153 Playwright. Screenshots inspected at 375/390/768/1440. Includes an operator-approved guest visual revision — see Phase 06 record and its addendum. |
 | 07 Submission | Not started | Unblocked. Next action: `prompts/07-submission.md`. |
+| Arabic localization | COMPLETE (pending native review) | 2026-12-17. Gate green: typecheck, lint, 301 unit tests, build, 189/189 Playwright (1 pre-existing skip). RTL screenshots inspected at 375/390/768/1440. See the Arabic localization record at the end of this file. |
+| Workspace shell polish | COMPLETE | 2026-12-17. Sticky sidebar, operator avatar, accent treatment on the overview. Gate green: typecheck, lint, 305 unit tests, build, 192/192 Playwright. See the record at the end of this file. |
 
 ## Append after each phase
 
@@ -1130,3 +1132,284 @@ Identical results in both cases (`created: 12` on a first run, `unchanged: 12` o
 ## Not verified
 
 The import has not been re-run against the live spreadsheet and the Turso database. The statement-count reduction and the result equivalence are measured locally; the end-to-end import on the deployment is still the operator's to confirm.
+
+---
+
+# Arabic localization — 2026-12-17
+
+Status: **COMPLETE, pending native Arabic review.** English is unchanged apart
+from one deliberate correction noted below. No business logic, route,
+permission, reward rule, consent check or API contract was altered.
+
+## 1. What was added
+
+No new dependency. The locale layer is ~5 small modules plus two dictionaries;
+`Intl` supplies plurals, numbers and dates.
+
+| File | Role |
+|---|---|
+| `src/i18n/locale.ts` | `Locale` union, direction map, cookie name, Intl tags |
+| `src/i18n/en.ts` | English source dictionary; `MessageKey` and `Dictionary` types |
+| `src/i18n/ar.ts` | Arabic dictionary, typed `Dictionary` |
+| `src/i18n/translate.ts` | `t`, `t.plural`, `t.number`, `t.date`; English fallback with a console warning |
+| `src/i18n/server.ts` | `getLocale()` / `getT()` for server components |
+| `src/i18n/client.tsx` | `LocaleProvider`, `useT()` for client components |
+| `src/i18n/set-locale.ts` | Server action that persists the choice |
+| `src/i18n/language-switch.tsx` | The selector: `English` / `العربية`, no flags |
+| `src/i18n/format.ts` | Shared date/time formatters |
+| `src/i18n/message.ts` | Deferred `{key, params}` messages for domain code |
+| `src/i18n/rich.tsx` | `withNode`, for a link inside a translated sentence |
+
+**560 keys**, plus 24 extra Arabic plural-category forms (584 Arabic entries),
+covering every guest and staff surface, server error messages, validation, and
+the outbound email wrapper.
+
+## 2. Decisions worth challenging
+
+- **Cookie, not a route segment.** No `/[locale]/…`. Printed table QR codes
+  point at `/r/<slug>`; a locale segment would invalidate every one of them and
+  split the session cookie scope. Locale lives in `dineloop_locale`, resolved
+  on the server so `lang`/`dir` are correct in the first byte of HTML — no
+  flash, no hydration mismatch.
+- **Parity is a compile error, not a test.** `ar` is typed
+  `Record<MessageKey, string> & Record<string, string>`: a missing key fails
+  `tsc`, and the open index signature is what lets Arabic carry `.two`/`.few`/
+  `.many` plural forms English has no counterpart for.
+- **Latin digits in Arabic** (`ar-u-nu-latn`). Reward codes, order ids and
+  `tabular-nums` columns are Latin throughout this product, and Western digits
+  are the common register for prices across Arabic-speaking markets. One
+  constant (`INTL_LOCALE` in `src/i18n/locale.ts`) switches it to Arabic-Indic.
+- **Prices use the symbol-first pattern in both languages** (`MONEY_LOCALE`).
+  Not cosmetic: the `ar` currency pattern emits `U+200F` and puts the code
+  after the amount, so inside an RTL line the bidi algorithm reorders `US$` to
+  `$US`. That happens below the styling layer and no CSS reaches it. Caught
+  from a screenshot, pinned by a test. Flag for native review.
+- **Arabic fonts are named, never fetched.** `Noto Sans Arabic` / `Noto Naskh
+  Arabic` with system fallbacks, appended after the Latin families so a browser
+  picks per character. The design system forbids a runtime font fetch and an
+  Arabic webfont is 300KB+ a guest on venue wifi should not pay for. Arabic
+  gets slightly more size and leading, and `letter-spacing`/`text-transform`
+  are disabled under `:lang(ar)` — tracking breaks Arabic letter joining.
+- **English copy preserved.** The one exception: `src/app/app/menu/page.tsx`
+  said "import a menu in phase 05", which referred to a build phase rather than
+  anything an operator can act on. It now names the Settings panel that does it.
+
+## 3. Server-generated text
+
+Domain code runs with no locale, so it no longer builds sentences.
+
+- `AppError` carries a `MessageKey` + params instead of an English string.
+  58 throw sites rewritten. `toErrorResponse` is now `async` and resolves the
+  caller's locale itself, so **no route handler changed** — they already
+  returned the value from an async function. The response adds `messageKey`
+  and `messageParams`; `message` is still present, now in the caller's
+  language.
+- `metrics.ts` and `directory.ts` emit `Message` values (`{key, params}`, or a
+  bare string for text a person wrote). A parameter may itself be a `Message`,
+  so "Source: unsubscribe link" is one translated sentence rather than two
+  glued fragments.
+- `ServiceCase.summary` stays in the database as the audit record of what was
+  written when the case opened; the queue now renders the same fact from the
+  related `feedback.rating`, in the reader's language.
+- Zod messages we author are keys; Zod's own built-in messages pass through as
+  written. See "Not done" below.
+
+## 4. Gemini and Resend
+
+Policy is untouched. Consent, suppression, eligibility, cooldown, budget,
+approval, idempotency and dispatch all behave exactly as before.
+
+- **Guest locale is a stored column** (`Guest.locale`, default `en`), set from
+  the guest's own interface language at enrolment. Never inferred from a name,
+  an email domain or the operator's workspace language.
+- **`AgentAction.locale`** records the language a draft was written in, so the
+  preview an operator approved, the message dispatched and the audit entry all
+  refer to the same text. Changing a UI language later cannot restate an
+  approved message.
+- **Menu assistant** answers in the diner's selected language, and is told to
+  answer in the language of the question if that differs. The allergen refusal
+  is a dictionary message, not generated text, so it cannot drift.
+- **Retention agent** drafts in `candidate.locale` — the recipient's stored
+  preference. `action`, `reasonCodes`, JSON keys and the schema stay English:
+  a translated reason code would break the audit trail. `rationale` stays
+  English as an operator-facing note.
+- **Resend HTML** sets `lang`/`dir` on the document *and* repeats `direction`
+  and `text-align` inline on every block. Gmail's web view strips `<html>`
+  entirely, so the attribute alone does not make an Arabic message read right
+  to left — the inline styles are what survive. Still no image, no remote
+  asset, no tracking pixel; the Arabic face is named, not fetched. The
+  unsubscribe placeholder and the escaping are unchanged.
+- The trusted wrapper (greeting, offer line, expiry, sign-off, opt-out) is
+  translated. The **offer terms and the expiry date are inserted verbatim** —
+  no translation touches what the restaurant actually promised.
+
+## 5. RTL
+
+20 physical utilities converted to logical ones (`ms/me`, `ps/pe`, `start/end`,
+`text-start`, `rounded-s/e`, `border-e`). No `flex-row-reverse` was added
+anywhere: native direction already reverses the inline axis.
+
+- Latin identifiers isolated with `<bdi dir="ltr">`: reward codes, emails,
+  URLs, provider receipts, timezone and currency identifiers, policy audit
+  lines, exported spreadsheet headers.
+- `dir="auto"` on everything a person or the kitchen wrote: guest names, dish
+  names and descriptions, allergen notes, comments, table labels, offer terms,
+  resolution notes, approved message previews.
+- `dir="ltr"` on inputs that take a canonical value: email, password, price,
+  policy numbers, reward code.
+- The QR image is never mirrored. The one directional glyph (the assistant's
+  forward arrow) flips with `rtl:-scale-x-100`.
+
+## 6. Commands run and observed results (2026-12-17)
+
+| Check | Command | Result |
+|---|---|---|
+| Typecheck | `npm run typecheck` | PASS, no output |
+| Lint | `npm run lint` | PASS, no findings |
+| Unit | `npm test` | **301 passed, 20 files** (was 276 / 19) |
+| Build | `npm run build` | PASS, compiled successfully |
+| E2E | `npm run test:e2e` | **189 passed, 1 skipped** (was 153 / 1) |
+| Migration | `prisma migrate deploy` against a scratch file DB, then `migrate diff` | Applied; **drift check returns an empty migration** |
+
+New tests: `tests/unit/i18n.test.ts` (22) and `tests/e2e/arabic-rtl.spec.ts`
+(18 per project) — dictionary parity, placeholder parity, no-tatweel, locale
+validation, all six Arabic plural categories, nested messages, money bidi
+safety, Arabic reminder rendering, plus RTL layout and language persistence in
+a real browser. Three RTL email tests added to `tests/unit/resend.test.ts`.
+
+## 7. Defects found and fixed during verification
+
+1. **Prices rendered `$US 6.50` in Arabic.** Found by reading the captured
+   screenshot, not by a test. Fixed via `MONEY_LOCALE`; pinned by a test
+   asserting no `U+200F` reaches a formatted amount.
+2. **English prices became `US$12.00`** when money was first routed through
+   `en-GB`. Caught by the existing E2E suite. Money kept its original `en-US`.
+3. **English dish text had its full stop on the wrong side** inside the RTL
+   menu — `dir="auto"` was missing on the kitchen-authored blocks in
+   `menu-board.tsx`. Found in the screenshot.
+4. **`staff.automation.type.SKIP` had no key.** Surfaced by the fallback's own
+   console warning during the E2E run.
+5. **Operator status labels were reworded** ("needs approval" for "pending
+   approval"). Caught by E2E; English restored, with the clearer wording kept
+   in Arabic only.
+6. **Three Arabic strings used tatweel** in the prefix `بـ`. Caught by the
+   no-tatweel test; rephrased to `بالأحرف`, which reads better anyway.
+
+## 8. Migration — one operator action outstanding
+
+`prisma/migrations/20261217000000_guest_and_action_locale/` adds two columns.
+Hand-written as two `ALTER TABLE … ADD COLUMN … DEFAULT 'en'` rather than the
+table rebuild Prisma emits by default: the rebuild drops and recreates `Guest`
+and `AgentAction`, which over a remote libSQL connection is slow and
+destructive if interrupted. Verified equivalent — `migrate diff` against the
+schema returns an empty migration.
+
+**It has not been applied to the remote Turso database.** Run
+`npm run db:deploy:remote` when ready. Existing rows take `en`, which is what
+they were actually written in. The test and E2E databases are rebuilt from
+migrations each run and already have it.
+
+## 9. Not done / unverified
+
+- **No native Arabic speaker has reviewed this copy.** Recommended before
+  production, specifically: regional food terminology (`المقبلات`,
+  `طلب سفري`), the consent and privacy wording, and the Latin-digit and
+  symbol-first currency decisions.
+- **No screenshot of the Arabic email.** Provider templates were rendered and
+  asserted in unit tests only. No live send has been made — Resend remains
+  unverified, as recorded in the phase 05 entry.
+- **Zod's built-in validation messages** (a length or type mismatch the UI
+  already prevents) still render in English. Only messages we author are keyed.
+  Reaching them requires bypassing the browser's own constraints.
+- **Merchant content is not translatable.** Dish names, descriptions and offer
+  terms are single-language fields and are displayed as written with
+  `dir="auto"`. Adding localized menu fields would be an additive schema change
+  and was outside this scope.
+- **Timezone is still not passed to the page formatters.** Pre-existing
+  behaviour, deliberately preserved: times render in the server's zone as they
+  did before. Worth fixing, but it would move displayed timestamps and that is
+  not a localization change.
+- Screenshots: `tmp/screens/ar-*.png` (13 files, git-ignored). Inspected at
+  375/390/768/1440 for the guest menu, basket, order sheet, assistant, wallet,
+  staff overview, guests table, follow-ups and settings.
+
+
+---
+
+# Workspace shell polish — 2026-12-17
+
+Operator request: keep the sidebar in place while scrolling, and give the
+dashboard a more modern treatment with an avatar and the primary brand colour.
+
+## 1. Sticky sidebar
+
+`src/app/app/workspace-nav.tsx`. Desktop only — on a phone the nav is already a
+disclosure above the content and has nothing to stick to.
+
+- `md:sticky md:top-0 md:h-dvh md:self-start` on the nav. `self-start` is the
+  part that actually matters: a flex child stretches to the row's full height
+  by default, which leaves `sticky` with no travel inside its container.
+- `md:min-h-0 md:overflow-y-auto` on the sections pane, so a short window
+  scrolls the nav internally instead of pushing the operator block out of
+  reach. Without `min-h-0` a flex child refuses to shrink below its content.
+- Nothing physical was introduced: the existing `border-e` keeps it mirrored,
+  verified in the Arabic screenshot with the sidebar on the right.
+
+## 2. Operator avatar
+
+New `src/components/avatar.tsx`. Initials in the brand green, derived from the
+account's real `displayName`.
+
+- **Not a photograph.** The product stores no staff images and a stock or
+  generated face would be fabricated content.
+- The design system's "no avatars" line is scoped to the automation inbox,
+  where an avatar would anthropomorphise the agent. This is operator identity
+  in the shell footer, which the same document asks for ("Bottom shows
+  demo/live status and operator"). Nothing here represents a model.
+- Initials iterate code points, not UTF-16 units, so a name outside the BMP is
+  not cut in half. Case is left alone, which is a no-op for Arabic.
+- Either it carries an accessible name or it is `aria-hidden` — never read out
+  as a bare letter beside the name it abbreviates.
+
+## 3. Overview treatment
+
+`src/app/app/page.tsx`. Deliberately *not* a redesign:
+
+- Still one horizontal metric strip, not four floating cards.
+- Still a compact context line, not a hero.
+- The headline figure (completed sales) now carries `text-accent` over a
+  `bg-accent-pale/40` tint. At most one lead per strip, so the emphasis means
+  something.
+- The 3px accent rule under the heading is the same brand device already used
+  on the guest header, carried across so both sides share one mark.
+- One new key pair, `staff.overview.signedInAs`.
+
+## 4. Defect found and fixed
+
+The screenshot showed the business date and timezone rendering in a monospace
+face. Cause: a blanket `bdi[dir='ltr']` rule added during the Arabic work.
+`bdi` is a bidi isolate, not a typeface, and the rule was turning ordinary
+content — a date, a timezone, a guest's email — into something that reads as
+code. Narrowed to `:lang(ar) code`; the reward code asks for `font-mono`
+itself, as it already did.
+
+## 5. Commands run and observed results (2026-12-17)
+
+| Check | Command | Result |
+|---|---|---|
+| Typecheck | `npm run typecheck` | PASS, no output |
+| Lint | `npm run lint` | PASS, no findings |
+| Unit | `npm test` | **305 passed, 21 files** |
+| Build | `npm run build` | PASS |
+| E2E | `npm run test:e2e` | **192 passed, 2 skipped** |
+
+The second skip is new and intentional: the sticky-sidebar test does not apply
+to the mobile project, where the nav is a disclosure.
+
+New tests: `tests/unit/avatar.test.ts` (4 — initials, Arabic case, whitespace,
+non-BMP) and two in `tests/e2e/staff-workspace.spec.ts` (the sidebar does not
+travel with the document and its operator block stays reachable; the overview
+avatar names the real operator).
+
+Screenshots inspected: `tmp/screens/ui-overview-1440.png`,
+`ui-sticky-scrolled.png`, `ar-overview-1440.png` (mirrored).

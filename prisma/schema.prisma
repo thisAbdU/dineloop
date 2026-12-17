@@ -77,6 +77,12 @@ model Guest {
   birthdayMonth   Int?
   birthdayDay     Int?
   marketingOptIn  Boolean  @default(false)
+  // The supported language the guest enrolled in, and the only thing that
+  // decides what language a follow-up is written in. Never inferred from a
+  // name, an address domain or the operator's own interface. Allowed values
+  // are the LOCALES union in src/i18n/locale.ts; "en" is the fallback for a
+  // profile created before this column existed.
+  locale          String   @default("en")
   createdAt       DateTime @default(now())
 
   restaurant    Restaurant     @relation(fields: [restaurantId], references: [id])
@@ -364,6 +370,11 @@ model AgentAction {
   type                String // REMIND_REWARD | RECOVERY_REVIEW
   dedupeKey           String    @unique
   status              String    @default("PENDING_APPROVAL")
+  // The language previewSubject/previewBody were written in. Stored so the
+  // preview an operator approved, the message dispatched, and the audit trail
+  // all refer to the same exact text — changing a UI language later must not
+  // silently restate an approved message.
+  locale              String    @default("en")
   previewSubject      String?
   previewBody         String?
   recipientMasked     String?

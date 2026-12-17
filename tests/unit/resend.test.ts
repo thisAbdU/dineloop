@@ -223,6 +223,43 @@ describe('html rendering', () => {
     expect(html).not.toContain('<img');
     expect(html).not.toMatch(/https?:\/\/(?!localhost)/);
   });
+
+  it('renders an Arabic message right to left, inline as well as on the document', () => {
+    const html = renderBroadcastHtml({
+      body: 'مرحبًا مريم،\n\nمكافأتك بانتظارك.',
+      restaurantName: 'Bella Casa',
+      locale: 'ar',
+    });
+
+    expect(html).toContain('<html lang="ar" dir="rtl">');
+    // The decisive part: Gmail's web view drops <html>, so direction has to be
+    // on the blocks themselves or an Arabic message renders left-aligned.
+    expect(html).toContain('direction:rtl;text-align:right;');
+    expect(html).toContain('إلغاء الاشتراك');
+    expect(html).toContain('{{{RESEND_UNSUBSCRIBE_URL}}}');
+    // Still no remote asset: the Arabic face is named, never fetched.
+    expect(html).not.toContain('<img');
+    expect(html).not.toMatch(/https?:\/\/(?!localhost)/);
+  });
+
+  it('keeps English left to right and unchanged', () => {
+    const html = renderBroadcastHtml({ body: 'Hello.', restaurantName: 'Bella Casa' });
+
+    expect(html).toContain('<html lang="en" dir="ltr">');
+    expect(html).toContain('direction:ltr;text-align:left;');
+    expect(html).toContain('Unsubscribe');
+  });
+
+  it('escapes an interpolated venue name in the Arabic footer too', () => {
+    const html = renderBroadcastHtml({
+      body: 'مرحبًا.',
+      restaurantName: '<script>bad</script>',
+      locale: 'ar',
+    });
+
+    expect(html).not.toContain('<script>bad</script>');
+    expect(html).toContain('&lt;script&gt;bad&lt;/script&gt;');
+  });
 });
 
 describe('dispatcher safety gates', () => {
@@ -231,7 +268,12 @@ describe('dispatcher safety gates', () => {
     return { dispatcher: resendDispatcher(CONFIG, { restaurantName: 'Bella Casa', fetcher }), calls };
   };
 
-  const message = { to: 'owner-test@example.com', subject: 'Hello', body: 'A short note.' };
+  const message = {
+    to: 'owner-test@example.com',
+    subject: 'Hello',
+    body: 'A short note.',
+    locale: 'en' as const,
+  };
 
   it('refuses a recipient that is not the allowlisted mailbox, without calling the provider', async () => {
     const { dispatcher: send, calls } = dispatcher([]);

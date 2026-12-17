@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button } from '@/components/ui';
+import { useT } from '@/i18n/client';
 
 /**
  * Printable QR codes for each table.
@@ -17,6 +18,7 @@ export function TableCodes({
   baseUrl: string;
 }) {
   const [shown, setShown] = useState<string | null>(null);
+  const t = useT();
   const localOnly = (() => {
     try {
       return new URL(baseUrl).hostname === 'localhost';
@@ -29,8 +31,7 @@ export function TableCodes({
     <div>
       {localOnly ? (
         <p className="mb-4 max-w-[70ch] text-sm text-warning">
-          APP_BASE_URL is {baseUrl}, so these codes only open on this machine. Set it to this machine&rsquo;s
-          address on the venue network to produce codes a phone can scan.
+          {t('staff.settings.tables.localOnly', { url: baseUrl })}
         </p>
       ) : null}
 
@@ -39,11 +40,16 @@ export function TableCodes({
           <li key={table.id} className="py-3 first:pt-0 last:pb-0">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-base font-medium text-ink">{table.label}</p>
-                <p className="truncate text-sm text-secondary">{`${baseUrl}/r/${table.slug}`}</p>
+                <p dir="auto" className="text-base font-medium text-ink">
+                  {table.label}
+                </p>
+                {/* A URL is never reordered by page direction. */}
+                <bdi dir="ltr" className="block truncate text-sm text-secondary">{`${baseUrl}/r/${table.slug}`}</bdi>
               </div>
               <Button onClick={() => setShown(shown === table.id ? null : table.id)}>
-                {shown === table.id ? 'Hide code' : 'Show code'}
+                {shown === table.id
+                  ? t('staff.settings.tables.hide')
+                  : t('staff.settings.tables.show')}
               </Button>
             </div>
 
@@ -52,7 +58,8 @@ export function TableCodes({
                 {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img
                   src={`/api/staff/tables/${table.slug}/qr`}
-                  alt={`QR code linking to the menu for ${table.label}`}
+                  // A QR code is not a directional symbol: never mirrored.
+                  alt={t('staff.settings.tables.qrAlt', { table: table.label })}
                   width={180}
                   height={180}
                   className="rounded-[var(--radius-control)] border border-border bg-white p-2"

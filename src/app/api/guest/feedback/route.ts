@@ -20,7 +20,7 @@ export async function POST(request: Request) {
     const { orderId, ...input } = await readJson(request, bodySchema);
 
     const session = await getGuestSession();
-    if (!session) throw unauthenticated('Your session has expired. Reopen the menu from the table QR code.');
+    if (!session) throw unauthenticated('errors.auth.guestSessionExpired');
 
     const result = await submitFeedback({ orderId, sessionId: session.id, input });
     return NextResponse.json({ feedbackId: result.feedbackId, caseOpened: result.serviceCaseId !== null });

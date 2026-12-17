@@ -17,7 +17,7 @@ export async function GET(_request: Request, { params }: { params: Promise<{ slu
 
     const { slug } = await params;
     const table = await findTableBySlug(slug);
-    if (!table) throw notFound('That table was not found.');
+    if (!table) throw notFound('errors.table.notFound');
 
     const url = new URL(`/r/${table.slug}`, getConfig().APP_BASE_URL).toString();
     const svg = await QRCode.toString(url, { type: 'svg', margin: 1, errorCorrectionLevel: 'M' });

@@ -52,6 +52,7 @@ try {
     snapshot,
     offerTerms: 'Complimentary bruschetta with any main course, on your next completed visit.',
     restaurantName: 'Bella Casa',
+    locale: 'en',
   });
 
   console.log(`\nLive call succeeded in ${Date.now() - started}ms.\n`);

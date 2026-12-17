@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Button, StatusLabel, type StatusTone } from '@/components/ui';
+import { useT } from '@/i18n/client';
 
 type Probe =
   | { ok: true; listSize?: number; recipientPresent?: boolean; title?: string; tabs?: string[]; hasMenuTab?: boolean; hasReportTab?: boolean }
@@ -24,6 +25,7 @@ export function IntegrationsPanel({
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<ProbeResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
 
   async function probe() {
     setBusy(true);
@@ -36,12 +38,12 @@ export function IntegrationsPanel({
         | null;
 
       if (!response.ok || !body?.resend) {
-        setError(body?.error?.message ?? 'The probe could not run.');
+        setError(body?.error?.message ?? t('staff.settings.integrations.probeFailed'));
         return;
       }
       setResult(body);
     } catch {
-      setError('Could not reach the server. Check your connection and try again.');
+      setError(t('common.errors.network'));
     } finally {
       setBusy(false);
     }
@@ -52,25 +54,49 @@ export function IntegrationsPanel({
     if (!probed) {
       return readiness[name] === 'CONFIGURED'
         ? {
-            label: 'Credentials present',
+            label: t('staff.settings.integrations.credentialsPresent'),
             tone: 'review',
-            detail: 'Not verified. Run the check to find out whether they work.',
+            detail: t('staff.settings.integrations.notVerified'),
           }
-        : { label: 'Not configured', tone: 'review', detail: 'No credentials in the environment.' };
+        : {
+            label: t('staff.settings.integrations.notConfigured'),
+            tone: 'review',
+            detail: t('staff.settings.integrations.noCredentials'),
+          };
     }
     if (probed.ok) {
       return {
-        label: 'Connected',
+        label: t('staff.settings.integrations.connected'),
         tone: 'good',
         detail:
           name === 'resend'
-            ? `Segment holds ${probed.listSize} contact(s); test mailbox ${probed.recipientPresent ? 'present' : 'MISSING'}.`
-            : `"${probed.title}" · tabs: ${(probed.tabs ?? []).join(', ') || 'none'}${
-                probed.hasMenuTab && probed.hasReportTab ? '' : ' — a required tab is missing'
-              }`,
+            ? t('staff.settings.integrations.resendDetail', {
+                count: t.number(probed.listSize ?? 0),
+                presence: probed.recipientPresent
+                  ? t('staff.settings.integrations.mailboxPresent')
+                  : t('staff.settings.integrations.mailboxMissing'),
+              })
+            : t('staff.settings.integrations.sheetsDetail', {
+                // The spreadsheet's own title and tab names, as the provider
+                // reports them — never translated.
+                title: probed.title ?? '',
+                tabs:
+                  (probed.tabs ?? []).join(', ') || t('staff.settings.integrations.noTabs'),
+              }) +
+              (probed.hasMenuTab && probed.hasReportTab
+                ? ''
+                : t('staff.settings.integrations.sheetsMissingTab')),
       };
     }
-    return { label: 'Error', tone: 'bad', detail: `${probed.code}: ${probed.message}` };
+    // A provider error code and message are diagnostics, reported verbatim.
+    return {
+      label: t('staff.settings.integrations.error'),
+      tone: 'bad',
+      detail: t('staff.settings.integrations.errorDetail', {
+        code: probed.code,
+        message: probed.message,
+      }),
+    };
   };
 
   return (
@@ -78,13 +104,18 @@ export function IntegrationsPanel({
       <ul className="flex flex-col gap-3">
         <li className="flex flex-wrap items-baseline justify-between gap-2">
           <div>
-            <span className="text-base capitalize text-ink">gemini</span>
+            {/* Provider names are brands, not words to translate. */}
+            <bdi dir="ltr" className="text-base capitalize text-ink">
+              gemini
+            </bdi>
             <span className="block text-sm text-secondary">
-              Drafts follow-ups. Verified by running a check on the Follow-ups page, not here.
+              {t('staff.settings.integrations.gemini.detail')}
             </span>
           </div>
-          <StatusLabel tone={readiness.gemini === 'CONFIGURED' ? 'review' : 'review'}>
-            {readiness.gemini === 'CONFIGURED' ? 'Credentials present' : 'Not configured'}
+          <StatusLabel tone="review">
+            {readiness.gemini === 'CONFIGURED'
+              ? t('staff.settings.integrations.credentialsPresent')
+              : t('staff.settings.integrations.notConfigured')}
           </StatusLabel>
         </li>
 
@@ -93,7 +124,9 @@ export function IntegrationsPanel({
           return (
             <li key={name} className="flex flex-wrap items-baseline justify-between gap-2">
               <div className="min-w-0">
-                <span className="text-base capitalize text-ink">{name}</span>
+                <bdi dir="ltr" className="text-base capitalize text-ink">
+                  {name}
+                </bdi>
                 <span className="block max-w-[60ch] text-sm text-secondary">{state.detail}</span>
               </div>
               <StatusLabel tone={state.tone}>{state.label}</StatusLabel>
@@ -104,9 +137,11 @@ export function IntegrationsPanel({
 
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <Button onClick={probe} disabled={busy}>
-          {busy ? 'Checking…' : 'Check connections'}
+          {busy
+            ? t('staff.settings.integrations.checking')
+            : t('staff.settings.integrations.check')}
         </Button>
-        <p className="text-sm text-secondary">Read-only. Sends nothing and writes nothing.</p>
+        <p className="text-sm text-secondary">{t('staff.settings.integrations.readOnly')}</p>
       </div>
 
       {error ? (
@@ -116,8 +151,7 @@ export function IntegrationsPanel({
       ) : null}
 
       <p className="mt-4 max-w-[70ch] text-sm text-secondary">
-        Until a check succeeds, these report only whether credentials exist in the environment. A key
-        being present is not a working connection.
+        {t('staff.settings.integrations.footnote')}
       </p>
     </div>
   );

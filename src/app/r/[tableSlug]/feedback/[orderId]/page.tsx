@@ -3,6 +3,8 @@ import { notFound } from 'next/navigation';
 import { getGuestSession } from '@/server/auth/guards';
 import { db } from '@/server/db/client';
 import { findTableBySlug } from '@/server/domain/menu';
+import { getT } from '@/i18n/server';
+import { withNode } from '@/i18n/rich';
 import { FeedbackForm } from './feedback-form';
 
 export const dynamic = 'force-dynamic';
@@ -20,6 +22,7 @@ export default async function FeedbackPage({
   params: Promise<{ tableSlug: string; orderId: string }>;
 }) {
   const { tableSlug, orderId } = await params;
+  const t = await getT();
 
   const table = await findTableBySlug(tableSlug);
   if (!table) notFound();
@@ -43,31 +46,29 @@ export default async function FeedbackPage({
           {table.restaurantName}
         </Link>
       </p>
-      <h1 className="mt-2 font-serif text-xl">How was it?</h1>
+      <h1 className="mt-2 font-serif text-xl">{t('guest.feedback.title')}</h1>
 
       {!owned ? (
         <p className="mt-4 text-base text-secondary">
-          We could not find that order on this device. Open it from{' '}
-          <Link href={`/r/${tableSlug}/orders`} className="text-accent underline underline-offset-4">
-            your orders
-          </Link>
-          .
+          {withNode(
+            t('guest.feedback.notYours'),
+            'link',
+            <Link href={`/r/${tableSlug}/orders`} className="text-accent underline underline-offset-4">
+              {t('guest.feedback.notYours.link')}
+            </Link>,
+          )}
         </p>
       ) : order.status !== 'COMPLETED' ? (
-        <p className="mt-4 text-base text-secondary">
-          Feedback opens once staff have completed your order.
-        </p>
+        <p className="mt-4 text-base text-secondary">{t('guest.feedback.notCompleted')}</p>
       ) : order.feedback ? (
-        <p className="mt-4 text-base text-secondary">
-          Thank you — you have already left feedback for this order.
-        </p>
+        <p className="mt-4 text-base text-secondary">{t('guest.feedback.alreadyLeft')}</p>
       ) : (
         <FeedbackForm orderId={order.id} tableSlug={tableSlug} />
       )}
 
       <p className="mt-8">
         <Link href={`/r/${tableSlug}`} className="text-base text-accent underline underline-offset-4">
-          Back to the menu
+          {t('guest.cart.backToMenu')}
         </Link>
       </p>
     </main>

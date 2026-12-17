@@ -3,14 +3,10 @@
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { cx } from '@/components/ui';
+import { useT } from '@/i18n/client';
+import type { MessageKey } from '@/i18n/en';
 
-const RATINGS = [
-  { value: 1, label: 'Poor' },
-  { value: 2, label: 'Below par' },
-  { value: 3, label: 'Fine' },
-  { value: 4, label: 'Good' },
-  { value: 5, label: 'Excellent' },
-] as const;
+const RATINGS = [1, 2, 3, 4, 5] as const;
 
 const MAX_COMMENT = 1000;
 
@@ -22,11 +18,12 @@ export function FeedbackForm({ orderId, tableSlug }: { orderId: string; tableSlu
   const [rating, setRating] = useState<number | null>(null);
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (rating === null) {
-      setError('Please choose a rating.');
+      setError(t('guest.feedback.chooseRating'));
       return;
     }
 
@@ -43,14 +40,14 @@ export function FeedbackForm({ orderId, tableSlug }: { orderId: string; tableSlu
 
       if (!response.ok) {
         const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
-        setError(body?.error?.message ?? 'Could not send your feedback. Please tell a member of staff.');
+        setError(body?.error?.message ?? t('guest.feedback.error'));
         setStatus('idle');
         return;
       }
 
       setStatus('sent');
     } catch {
-      setError('Could not reach the restaurant. Please tell a member of staff.');
+      setError(t('guest.feedback.unreachable'));
       setStatus('idle');
     }
   }
@@ -58,15 +55,15 @@ export function FeedbackForm({ orderId, tableSlug }: { orderId: string; tableSlu
   if (status === 'sent') {
     return (
       <div className="mt-4">
-        <p className="text-md font-medium">Thank you — that has gone to the manager.</p>
+        <p className="text-md font-medium">{t('guest.feedback.thanks')}</p>
         <p className="mt-2 text-base text-secondary">
           {rating !== null && rating <= 2
-            ? 'We are sorry it fell short. A manager will look at this personally.'
-            : 'We appreciate you taking the time.'}
+            ? t('guest.feedback.thanksLow')
+            : t('guest.feedback.thanksHigh')}
         </p>
         <p className="mt-5">
           <Link href={`/r/${tableSlug}`} className="text-base text-accent underline underline-offset-4">
-            Back to the menu
+            {t('guest.cart.backToMenu')}
           </Link>
         </p>
       </div>
@@ -76,14 +73,14 @@ export function FeedbackForm({ orderId, tableSlug }: { orderId: string; tableSlu
   return (
     <form onSubmit={onSubmit} className="mt-5">
       <fieldset>
-        <legend className="text-base font-medium">Your rating</legend>
+        <legend className="text-base font-medium">{t('guest.feedback.ratingLegend')}</legend>
         <div className="mt-2 flex flex-wrap gap-2">
-          {RATINGS.map((option) => (
+          {RATINGS.map((value) => (
             <label
-              key={option.value}
+              key={value}
               className={cx(
                 'inline-flex min-h-[44px] cursor-pointer items-center rounded-[var(--radius-guest-pill)] border px-4 text-base transition-colors duration-150',
-                rating === option.value
+                rating === value
                   ? 'border-accent bg-accent-pale font-medium text-ink'
                   : 'border-border bg-surface text-secondary hover:bg-accent-pale',
               )}
@@ -91,16 +88,16 @@ export function FeedbackForm({ orderId, tableSlug }: { orderId: string; tableSlu
               <input
                 type="radio"
                 name="rating"
-                value={option.value}
-                checked={rating === option.value}
+                value={value}
+                checked={rating === value}
                 onChange={() => {
-                  setRating(option.value);
+                  setRating(value);
                   setError(null);
                 }}
                 className="sr-only"
               />
-              <span className="tabular-nums">{option.value}</span>
-              <span className="ml-2">{option.label}</span>
+              <span className="tabular-nums">{t.number(value)}</span>
+              <span className="ms-2">{t(`guest.feedback.rating.${value}` as MessageKey)}</span>
             </label>
           ))}
         </div>
@@ -108,10 +105,10 @@ export function FeedbackForm({ orderId, tableSlug }: { orderId: string; tableSlu
 
       <div className="mt-5 flex flex-col gap-1.5">
         <label htmlFor="comment" className="text-base font-medium">
-          Anything you would like to add?
+          {t('guest.feedback.commentLabel')}
         </label>
         <p id="comment-hint" className="text-sm text-secondary">
-          Optional. This goes to the manager, not to a public review site.
+          {t('guest.feedback.commentHint')}
         </p>
         <textarea
           id="comment"
@@ -119,6 +116,9 @@ export function FeedbackForm({ orderId, tableSlug }: { orderId: string; tableSlu
           rows={4}
           maxLength={MAX_COMMENT}
           aria-describedby="comment-hint"
+          // Free text: a guest may answer in either script whatever the page
+          // language is, so the field follows what they actually type.
+          dir="auto"
           className="rounded-[var(--radius-guest)] border border-border bg-surface px-3 py-2 text-base text-ink"
         />
       </div>
@@ -130,7 +130,7 @@ export function FeedbackForm({ orderId, tableSlug }: { orderId: string; tableSlu
       ) : null}
 
       <button type="submit" className="mt-5 inline-flex min-h-[44px] items-center justify-center rounded-[var(--radius-guest-pill)] bg-accent px-5 text-base font-medium text-white transition-colors duration-150 hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-50" disabled={status === 'sending'}>
-        {status === 'sending' ? 'Sending…' : 'Send feedback'}
+        {status === 'sending' ? t('guest.feedback.sending') : t('guest.feedback.submit')}
       </button>
     </form>
   );

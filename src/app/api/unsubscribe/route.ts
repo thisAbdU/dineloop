@@ -16,7 +16,7 @@ export async function POST(request: Request) {
     const { token } = await readJson(request, bodySchema);
 
     const guestId = readUnsubscribeToken(token);
-    if (!guestId) throw badRequest('That unsubscribe link is not valid. Please ask a member of staff.');
+    if (!guestId) throw badRequest('errors.unsubscribe.invalidLink');
 
     await setMarketingConsent({ guestId, allowed: false, source: 'UNSUBSCRIBE_LINK' });
     return NextResponse.json({ ok: true });

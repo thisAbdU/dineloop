@@ -310,7 +310,7 @@ describe('menu import application', () => {
         [HEADER_ROW, GOOD_ROW, ['k9', 'Starters', 'Bad', '', '', 'VERIFIED', 'nine', 'true', 'true']],
         { prisma },
       ),
-    ).rejects.toThrow(/Import blocked/);
+    ).rejects.toMatchObject({ code: 'UNPROCESSABLE', messageKey: 'errors.import.blockedIssues' });
 
     // All or nothing: the valid row did not sneak in.
     expect(await prisma.menuItem.count({ where: { restaurantId: fixture.restaurantId } })).toBe(before);

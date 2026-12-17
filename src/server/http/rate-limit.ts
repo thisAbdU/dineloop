@@ -46,7 +46,7 @@ export function checkRateLimit(bucket: string, key: string, limit: RateLimit, no
   }
 
   if (existing.count >= limit.limit) {
-    throw new AppError('RATE_LIMITED', 'Too many attempts. Please wait a moment and try again.');
+    throw new AppError('RATE_LIMITED', 'errors.http.rateLimited');
   }
   existing.count += 1;
 }

@@ -151,7 +151,7 @@ describe('nothing identifying reaches a log', () => {
     const lines = captureConsole();
     const { toErrorResponse } = await import('@/server/http/errors');
 
-    toErrorResponse(new Error('guest mary@example.com had code ABCDE-FGHIJ'));
+    await toErrorResponse(new Error('guest mary@example.com had code ABCDE-FGHIJ'));
     const output = lines.join('\n');
 
     // The handler logs the error name only; the message never reaches the log.

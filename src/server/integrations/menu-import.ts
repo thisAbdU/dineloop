@@ -1,3 +1,4 @@
+import { AppError } from '@/server/http/errors';
 import type { PrismaClient } from '@/server/db/client';
 import { db } from '@/server/db/client';
 import { MAX_ORDER_TOTAL_MINOR } from '@/server/domain/money';
@@ -314,10 +315,12 @@ export async function applyMenuImport(
 ): Promise<ImportResult> {
   const preview = await previewMenuImport(restaurantId, values, { prisma });
   if (!preview.valid) {
-    throw new Error(
-      preview.issues.length > 0
-        ? `Import blocked: ${preview.issues.length} problem(s) in the sheet.`
-        : 'Import blocked: the sheet contained no importable rows.',
+    // A typed error with a key, rather than a plain Error the route has to
+    // re-identify by matching on its English prefix.
+    throw new AppError(
+      'UNPROCESSABLE',
+      preview.issues.length > 0 ? 'errors.import.blockedIssues' : 'errors.import.blockedEmpty',
+      { params: { count: preview.issues.length } },
     );
   }
 

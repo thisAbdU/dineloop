@@ -29,7 +29,7 @@ export async function POST(request: Request) {
     // still verified against a dummy hash so timing does not reveal existence.
     const passwordHash = staff?.passwordHash ?? getConfig().ADMIN_PASSWORD_HASH;
     const ok = await verifyPassword(input.password, passwordHash);
-    if (!staff || !ok) throw unauthenticated('Those details did not match. Please try again.');
+    if (!staff || !ok) throw unauthenticated('errors.auth.credentials');
 
     // Authenticated: forget the failure counter for this caller.
     clearRateLimit('staffLogin', clientKey(request));

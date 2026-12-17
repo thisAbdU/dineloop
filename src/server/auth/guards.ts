@@ -26,7 +26,7 @@ export async function getStaffSession(): Promise<StaffSessionRecord | null> {
 /** Throws UNAUTHENTICATED. Every staff route handler starts with this. */
 export async function requireStaff(): Promise<StaffSessionRecord> {
   const session = await getStaffSession();
-  if (!session) throw unauthenticated('Sign in to use the workspace.');
+  if (!session) throw unauthenticated('errors.auth.workspace');
   return session;
 }
 

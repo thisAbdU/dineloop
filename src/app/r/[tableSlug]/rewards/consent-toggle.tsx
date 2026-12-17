@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-
+import { useT } from '@/i18n/client';
 
 /**
  * Consent withdrawal from the guest's own wallet. The change is a POST and the
@@ -13,6 +13,7 @@ export function ConsentToggle({ initial }: { initial: boolean }) {
   const [status, setStatus] = useState<'idle' | 'saving'>('idle');
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
 
   async function update(next: boolean) {
     setStatus('saving');
@@ -29,7 +30,7 @@ export function ConsentToggle({ initial }: { initial: boolean }) {
         | null;
 
       if (!response.ok || typeof body?.allowed !== 'boolean') {
-        setError(body?.error?.message ?? 'Could not save that. Please ask a member of staff.');
+        setError(body?.error?.message ?? t('guest.rewards.consent.error'));
         setStatus('idle');
         return;
       }
@@ -37,12 +38,12 @@ export function ConsentToggle({ initial }: { initial: boolean }) {
       setAllowed(body.allowed);
       setMessage(
         body.allowed
-          ? 'You will receive occasional offers from this restaurant.'
-          : 'You will not receive promotional email from this restaurant.',
+          ? t('guest.rewards.consent.confirmedOn')
+          : t('guest.rewards.consent.confirmedOff'),
       );
       setStatus('idle');
     } catch {
-      setError('Could not reach the restaurant. Please try again.');
+      setError(t('guest.rewards.consent.unreachable'));
       setStatus('idle');
     }
   }
@@ -50,9 +51,7 @@ export function ConsentToggle({ initial }: { initial: boolean }) {
   return (
     <div className="mt-2">
       <p className="text-base text-secondary">
-        {allowed
-          ? 'You are receiving occasional offers from this restaurant by email.'
-          : 'You are not receiving promotional email from this restaurant.'}
+        {allowed ? t('guest.rewards.consent.on') : t('guest.rewards.consent.off')}
       </p>
 
       <button
@@ -61,7 +60,11 @@ export function ConsentToggle({ initial }: { initial: boolean }) {
         disabled={status === 'saving'}
         onClick={() => update(!allowed)}
       >
-        {status === 'saving' ? 'Saving…' : allowed ? 'Stop promotional email' : 'Send me offers'}
+        {status === 'saving'
+          ? t('common.actions.saving')
+          : allowed
+            ? t('guest.rewards.consent.stop')
+            : t('guest.rewards.consent.start')}
       </button>
 
       <p aria-live="polite" className="mt-2 text-sm text-secondary">

@@ -38,10 +38,10 @@ export async function submitFeedback(
     where: { id: params.orderId },
     select: { id: true, sessionId: true, guestId: true, status: true, feedback: { select: { id: true } } },
   });
-  if (!order) throw notFound('That order was not found.');
-  if (order.sessionId !== params.sessionId) throw forbidden('You can only leave feedback for your own order.');
-  if (order.status !== 'COMPLETED') throw conflict('Feedback opens once your order has been completed.');
-  if (order.feedback) throw conflict('Feedback has already been submitted for this order.');
+  if (!order) throw notFound('errors.order.notFound');
+  if (order.sessionId !== params.sessionId) throw forbidden('errors.feedback.notYourOrder');
+  if (order.status !== 'COMPLETED') throw conflict('errors.feedback.orderNotCompleted');
+  if (order.feedback) throw conflict('errors.feedback.alreadySubmitted');
 
   const comment = params.input.comment && params.input.comment.length > 0 ? params.input.comment : null;
 
@@ -90,7 +90,7 @@ export async function resolveServiceCase(
       resolutionNote: `${params.note} — ${params.resolvedBy}`.slice(0, 500),
     },
   });
-  if (claimed.count !== 1) throw conflict('That case is already resolved.');
+  if (claimed.count !== 1) throw conflict('errors.case.alreadyResolved');
 }
 
 export interface FeedbackQueueRow {

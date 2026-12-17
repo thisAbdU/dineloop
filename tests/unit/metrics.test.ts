@@ -220,7 +220,13 @@ describe('recent activity', () => {
     expect(items.length).toBeGreaterThan(0);
     const times = items.map((item) => item.at.getTime());
     expect(times).toEqual([...times].sort((a, b) => b - a));
-    expect(items.some((item) => item.description.startsWith('Left feedback'))).toBe(true);
+    // The row carries a key and its parameters, not a sentence: the page is
+    // what words it, in whichever language the operator is reading.
+    expect(
+      items.some(
+        (item) => typeof item.description === 'object' && item.description.key === 'staff.activity.FEEDBACK',
+      ),
+    ).toBe(true);
   });
 
   it('shows an anonymous visitor without inventing a name', async () => {

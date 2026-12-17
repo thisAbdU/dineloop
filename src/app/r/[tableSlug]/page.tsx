@@ -3,6 +3,7 @@ import { notFound } from 'next/navigation';
 import { getGuestSession } from '@/server/auth/guards';
 import { db } from '@/server/db/client';
 import { findTableBySlug, loadMenu } from '@/server/domain/menu';
+import { getT } from '@/i18n/server';
 import { MenuBoard } from './menu-board';
 import { JoinOffer } from './join-sheet';
 
@@ -15,6 +16,7 @@ export const dynamic = 'force-dynamic';
  */
 export default async function TablePage({ params }: { params: Promise<{ tableSlug: string }> }) {
   const { tableSlug } = await params;
+  const t = await getT();
 
   const table = await findTableBySlug(tableSlug);
   if (!table) notFound();
@@ -36,9 +38,9 @@ export default async function TablePage({ params }: { params: Promise<{ tableSlu
 
   return (
     <>
-      <header className="px-5 pt-10 pb-6">
+      <header className="px-5 pt-6 pb-6">
         <p className="text-xs font-semibold uppercase tracking-[0.18em] text-accent">
-          {table.label} · Dine in
+          {table.label} · {t('guest.table.serviceMode')}
         </p>
         <h1 className="mt-2 font-serif text-3xl leading-[1.08] tracking-[-0.02em] text-ink">
           {table.restaurantName}
@@ -52,7 +54,7 @@ export default async function TablePage({ params }: { params: Promise<{ tableSlu
               href={`/r/${table.slug}/rewards`}
               className="inline-flex min-h-[44px] items-center rounded-[var(--radius-guest-pill)] border border-border bg-surface px-5 text-base font-medium text-ink transition-colors duration-150 hover:bg-accent-pale"
             >
-              Your reward
+              {t('guest.menu.yourReward')}
             </Link>
           ) : null}
           {openOrders > 0 ? (
@@ -60,7 +62,7 @@ export default async function TablePage({ params }: { params: Promise<{ tableSlu
               href={`/r/${table.slug}/orders`}
               className="inline-flex min-h-[44px] items-center rounded-[var(--radius-guest-pill)] border border-border bg-surface px-5 text-base font-medium text-ink transition-colors duration-150 hover:bg-accent-pale"
             >
-              Your orders
+              {t('guest.menu.yourOrders')}
             </Link>
           ) : null}
         </div>

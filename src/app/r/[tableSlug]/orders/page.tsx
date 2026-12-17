@@ -5,20 +5,18 @@ import { db } from '@/server/db/client';
 import { findTableBySlug } from '@/server/domain/menu';
 import { formatMinor } from '@/server/domain/money';
 import { EmptyState, StatusLabel, type StatusTone } from '@/components/ui';
+import { getLocale, getT } from '@/i18n/server';
+import { formatTime } from '@/i18n/format';
+import type { MessageKey } from '@/i18n/en';
 import { RefreshWhileOpen } from './refresh-while-open';
 
 export const dynamic = 'force-dynamic';
 
-const TIME = new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit' });
-
-const ORDER_STATE: Record<string, { label: string; tone: StatusTone; detail: string }> = {
-  PLACED: {
-    label: 'Sent to staff',
-    tone: 'review',
-    detail: 'A member of staff will confirm this at your table.',
-  },
-  COMPLETED: { label: 'Completed', tone: 'good', detail: 'Served and closed by staff.' },
-  CANCELLED: { label: 'Cancelled', tone: 'bad', detail: 'Staff cancelled this order.' },
+/** Tone is presentation; the two labels are dictionary keys, not English. */
+const ORDER_TONE: Record<string, StatusTone> = {
+  PLACED: 'review',
+  COMPLETED: 'good',
+  CANCELLED: 'bad',
 };
 
 /**
@@ -29,6 +27,7 @@ const ORDER_STATE: Record<string, { label: string; tone: StatusTone; detail: str
  */
 export default async function OrdersPage({ params }: { params: Promise<{ tableSlug: string }> }) {
   const { tableSlug } = await params;
+  const [locale, t] = await Promise.all([getLocale(), getT()]);
 
   const table = await findTableBySlug(tableSlug);
   if (!table) notFound();
@@ -56,31 +55,32 @@ export default async function OrdersPage({ params }: { params: Promise<{ tableSl
           {table.restaurantName}
         </Link>
       </p>
-      <h1 className="mt-2 font-serif text-xl">Your orders</h1>
+      <h1 className="mt-2 font-serif text-xl">{t('guest.orders.title')}</h1>
       <p className="mt-1 text-base text-secondary">{table.label}</p>
 
       {orders.length === 0 ? (
         <EmptyState
-          title="No orders from this device yet"
-          description="Add something from the menu to send an order request to staff."
+          title={t('guest.orders.empty.title')}
+          description={t('guest.orders.empty.description')}
         />
       ) : (
         <ul className="mt-6 flex flex-col gap-4">
           {orders.map((order) => {
-            const state = ORDER_STATE[order.status] ?? {
-              label: order.status,
-              tone: 'neutral' as StatusTone,
-              detail: '',
-            };
+            const known = order.status in ORDER_TONE;
+            const tone = ORDER_TONE[order.status] ?? ('neutral' as StatusTone);
             return (
               <li key={order.id} className="overflow-hidden rounded-[var(--radius-guest)] border border-border bg-surface">
                 <div className="flex items-start justify-between gap-4 border-b border-border px-5 py-3">
                   <div>
-                    <StatusLabel tone={state.tone}>{state.label}</StatusLabel>
-                    <p className="mt-0.5 text-sm text-secondary">Sent at {TIME.format(order.createdAt)}</p>
+                    <StatusLabel tone={tone}>
+                      {known ? t(`guest.orders.status.${order.status}` as MessageKey) : order.status}
+                    </StatusLabel>
+                    <p className="mt-0.5 text-sm text-secondary">
+                      {t('guest.orders.sentAt', { time: formatTime(order.createdAt, locale) })}
+                    </p>
                   </div>
                   <span className="text-md font-medium tabular-nums">
-                    {formatMinor(order.totalMinor, table.currency)}
+                    {formatMinor(order.totalMinor, table.currency, locale)}
                   </span>
                 </div>
 
@@ -89,26 +89,28 @@ export default async function OrdersPage({ params }: { params: Promise<{ tableSl
                     <li key={line.id} className="flex items-baseline justify-between gap-4 py-2.5">
                       <span className="text-base">
                         <span className="tabular-nums text-secondary">{line.quantity}×</span>{' '}
-                        {line.titleSnapshot}
+                        <span dir="auto">{line.titleSnapshot}</span>
                       </span>
                       <span className="text-base tabular-nums text-secondary">
-                        {formatMinor(line.priceMinorSnapshot * line.quantity, table.currency)}
+                        {formatMinor(line.priceMinorSnapshot * line.quantity, table.currency, locale)}
                       </span>
                     </li>
                   ))}
                 </ul>
 
                 <div className="border-t border-border px-5 py-3">
-                  <p className="text-sm text-secondary">{state.detail}</p>
+                  <p className="text-sm text-secondary">
+                    {known ? t(`guest.orders.status.${order.status}.detail` as MessageKey) : null}
+                  </p>
                   {order.status === 'COMPLETED' ? (
                     order.feedback ? (
-                      <p className="mt-2 text-base text-secondary">Thank you for your feedback.</p>
+                      <p className="mt-2 text-base text-secondary">{t('guest.orders.feedbackDone')}</p>
                     ) : (
                       <Link
                         href={`/r/${tableSlug}/feedback/${order.id}`}
                         className="mt-2 inline-flex min-h-[44px] items-center rounded-[var(--radius-guest-pill)] border border-border bg-surface px-5 text-base font-medium transition-colors duration-150 hover:bg-accent-pale"
                       >
-                        How was it?
+                        {t('guest.orders.leaveFeedback')}
                       </Link>
                     )
                   ) : null}
@@ -121,7 +123,7 @@ export default async function OrdersPage({ params }: { params: Promise<{ tableSl
 
       <p className="mt-8">
         <Link href={`/r/${tableSlug}`} className="text-base text-accent underline underline-offset-4">
-          Back to the menu
+          {t('guest.cart.backToMenu')}
         </Link>
       </p>
 

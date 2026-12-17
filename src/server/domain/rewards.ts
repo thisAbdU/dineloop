@@ -122,45 +122,45 @@ export async function redeemReward(
         redeemedOrderId: true,
       },
     });
-    if (!reward) throw notFound('That reward code was not recognised.');
+    if (!reward) throw notFound('errors.reward.codeNotRecognised');
 
     const order = await tx.order.findUnique({
       where: { id: params.orderId },
       select: { id: true, guestId: true, status: true, completedAt: true },
     });
-    if (!order) throw notFound('That order was not found.');
+    if (!order) throw notFound('errors.order.notFound');
 
     if (order.status !== 'COMPLETED' || !order.completedAt) {
-      throw conflict('Complete the order before redeeming a reward against it.');
+      throw conflict('errors.reward.completeOrderFirst');
     }
     if (order.guestId !== reward.guestId) {
-      throw conflict('That reward belongs to a different guest.');
+      throw conflict('errors.reward.wrongGuest');
     }
     if (reward.status === 'REDEEMED' || reward.redeemedOrderId !== null) {
-      throw conflict('That reward has already been redeemed.');
+      throw conflict('errors.reward.alreadyRedeemed');
     }
     if (reward.status !== 'ACTIVE') {
-      throw conflict('That reward is no longer active.');
+      throw conflict('errors.reward.notActive');
     }
     if (reward.expiresAt <= now) {
-      throw conflict('That reward has expired.');
+      throw conflict('errors.reward.expired');
     }
     // The visit that earned the reward cannot also redeem it.
     if (order.completedAt <= reward.issuedAt) {
-      throw conflict('A reward can only be redeemed on a later visit.');
+      throw conflict('errors.reward.laterVisitOnly');
     }
 
     const existingRedemption = await tx.reward.findUnique({
       where: { redeemedOrderId: order.id },
       select: { id: true },
     });
-    if (existingRedemption) throw conflict('A reward has already been redeemed against that order.');
+    if (existingRedemption) throw conflict('errors.reward.orderAlreadyRedeemed');
 
     const claimed = await tx.reward.updateMany({
       where: { id: reward.id, status: 'ACTIVE', redeemedOrderId: null },
       data: { status: 'REDEEMED', redeemedAt: now, redeemedOrderId: order.id },
     });
-    if (claimed.count !== 1) throw conflict('That reward has already been redeemed.');
+    if (claimed.count !== 1) throw conflict('errors.reward.alreadyRedeemed');
 
     return { rewardId: reward.id, guestId: reward.guestId, redeemedAt: now, orderId: order.id };
   });

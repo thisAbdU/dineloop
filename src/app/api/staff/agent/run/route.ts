@@ -25,7 +25,7 @@ export async function POST(request: Request) {
     });
   } catch (error) {
     if (error instanceof RunBusyError) {
-      return toErrorResponse(new AppError('CONFLICT', error.message));
+      return toErrorResponse(new AppError('CONFLICT', 'errors.agent.runBusy'));
     }
     return toErrorResponse(error);
   }

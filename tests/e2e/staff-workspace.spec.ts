@@ -361,6 +361,38 @@ test.describe('workspace pages', () => {
     await expect(page.getByText('Connected', { exact: true })).toHaveCount(0);
   });
 
+  test('the sidebar stays in view while a long table scrolls', async ({ page }, info) => {
+    test.skip(info.project.name !== 'desktop', 'The sidebar collapses into a disclosure on a phone.');
+
+    await signIn(page);
+    await page.setViewportSize({ width: 1440, height: 700 });
+    await page.goto('/app/guests');
+
+    const nav = page.getByRole('navigation', { name: 'Workspace' });
+    const before = (await nav.boundingBox())!;
+
+    await page.mouse.wheel(0, 2000);
+    await page.waitForFunction(() => window.scrollY > 100);
+
+    // Sticky, not merely tall: it has not travelled up with the document, and
+    // the operator block at its foot is still reachable.
+    const after = (await nav.boundingBox())!;
+    expect(after.y).toBeCloseTo(before.y, 0);
+    await expect(nav.getByRole('link', { name: 'Overview' })).toBeInViewport();
+    await expect(nav.getByText('Bella Casa manager')).toBeInViewport();
+  });
+
+  test('the overview names the signed-in operator', async ({ page }) => {
+    await signIn(page);
+    await page.goto('/app');
+
+    // Initials of the real account name, not a stock face — and the mark
+    // names itself rather than reading out a bare "BC".
+    const avatar = page.getByRole('img', { name: 'Signed in as Bella Casa manager' });
+    await expect(avatar).toBeVisible();
+    await expect(avatar).toHaveText('BC');
+  });
+
   test('a table QR code renders for staff', async ({ page }) => {
     await signIn(page);
     await page.goto('/app/settings');

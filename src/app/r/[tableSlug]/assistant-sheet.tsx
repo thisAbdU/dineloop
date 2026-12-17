@@ -4,6 +4,7 @@ import { useState, type FormEvent } from 'react';
 import { Sheet } from '@/components/sheet';
 import { Field } from '@/components/ui';
 import { formatMinor } from '@/server/domain/money';
+import { useT } from '@/i18n/client';
 
 type Suggestion = { id: string; name: string; description: string; priceMinor: number };
 type Answer = { answer: string; items: Suggestion[]; needsStaff: boolean; providerLabel: string };
@@ -32,6 +33,7 @@ export function AssistantSheet({
   const [answer, setAnswer] = useState<Answer | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [added, setAdded] = useState<string[]>([]);
+  const t = useT();
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -52,7 +54,7 @@ export function AssistantSheet({
         | null;
 
       if (!response.ok || !body?.answer) {
-        setError(body?.error?.message ?? 'Could not answer that right now. Please ask a member of staff.');
+        setError(body?.error?.message ?? t('guest.assistant.error'));
         setStatus('idle');
         return;
       }
@@ -60,7 +62,7 @@ export function AssistantSheet({
       setAnswer(body);
       setStatus('idle');
     } catch {
-      setError('Could not reach the restaurant. Please ask a member of staff.');
+      setError(t('guest.assistant.unreachable'));
       setStatus('idle');
     }
   }
@@ -69,19 +71,19 @@ export function AssistantSheet({
     <Sheet
       open={open}
       onClose={onClose}
-      title="Menu assistant"
-      description="Answers come from this restaurant's own menu records."
+      title={t('guest.assistant.title')}
+      description={t('guest.assistant.description')}
     >
       <form onSubmit={onSubmit} className="flex flex-col gap-3">
         <Field
-          label="What would you like to know?"
+          label={t('guest.assistant.question')}
           name="question"
           required
           maxLength={300}
-          placeholder="Something light to start?"
+          placeholder={t('guest.assistant.placeholder')}
         />
         <button type="submit" className="inline-flex min-h-[44px] items-center justify-center rounded-[var(--radius-guest-pill)] bg-accent px-5 text-base font-medium text-white transition-colors duration-150 hover:bg-accent-deep disabled:cursor-not-allowed disabled:opacity-50" disabled={status === 'asking'}>
-          {status === 'asking' ? 'Checking the menu…' : 'Ask'}
+          {status === 'asking' ? t('guest.assistant.checking') : t('guest.assistant.ask')}
         </button>
       </form>
 
@@ -91,15 +93,21 @@ export function AssistantSheet({
         </p>
       ) : null}
 
-      {status === 'asking' ? <p className="mt-4 text-base text-secondary">Checking the menu…</p> : null}
+      {status === 'asking' ? (
+        <p className="mt-4 text-base text-secondary">{t('guest.assistant.checking')}</p>
+      ) : null}
 
       {answer ? (
         <div className="mt-5 border-t border-border pt-4">
-          <p className="text-base">{answer.answer}</p>
+          {/* Generated prose, rendered as text. dir="auto" so a reply that
+              came back in the other language still reads the right way round. */}
+          <p dir="auto" className="text-base">
+            {answer.answer}
+          </p>
 
           {answer.needsStaff ? (
             <p className="mt-2 text-base font-medium text-warning">
-              Please confirm this with a member of staff.
+              {t('guest.assistant.confirmWithStaff')}
             </p>
           ) : null}
 
@@ -108,12 +116,16 @@ export function AssistantSheet({
               {answer.items.map((item) => (
                 <li key={item.id} className="flex items-start justify-between gap-4 py-3">
                   <div className="min-w-0">
-                    <p className="text-base font-medium">{item.name}</p>
-                    <p className="text-sm text-secondary">{item.description}</p>
+                    <p dir="auto" className="text-base font-medium">
+                      {item.name}
+                    </p>
+                    <p dir="auto" className="text-sm text-secondary">
+                      {item.description}
+                    </p>
                   </div>
                   <div className="flex shrink-0 flex-col items-end gap-2">
                     <span className="text-base font-semibold tabular-nums text-accent">
-                      {formatMinor(item.priceMinor, currency)}
+                      {formatMinor(item.priceMinor, currency, t.locale)}
                     </span>
                     <button
                       type="button"
@@ -122,9 +134,9 @@ export function AssistantSheet({
                         onAdd(item.id);
                         setAdded((current) => [...current, item.id]);
                       }}
-                      aria-label={`Add ${item.name}`}
+                      aria-label={t('guest.menu.addItem', { item: item.name })}
                     >
-                      {added.includes(item.id) ? 'Added' : 'Add'}
+                      {added.includes(item.id) ? t('guest.assistant.added') : t('guest.assistant.add')}
                     </button>
                   </div>
                 </li>
@@ -133,7 +145,7 @@ export function AssistantSheet({
           ) : null}
 
           <p className="mt-4 text-sm text-secondary">
-            {answer.providerLabel}. Allergen and preparation questions are always answered by staff.
+            {t('guest.assistant.footer', { provider: answer.providerLabel })}
           </p>
         </div>
       ) : null}

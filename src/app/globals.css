@@ -28,9 +28,18 @@
   --color-warning: #8d521b;
   --color-danger: #a63a32;
 
+  /* Arabic families sit after the Latin ones: a browser picks per character,
+     so Latin text keeps Inter/Georgia and Arabic text gets a face with real
+     joining and full glyph coverage. Locally installed or system only — the
+     design system forbids a runtime font fetch, and an Arabic webfont is
+     300KB+ a guest on venue wifi should not pay for. */
   --font-sans:
-    Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
-  --font-serif: Georgia, 'Iowan Old Style', 'Times New Roman', serif;
+    Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial,
+    'Noto Sans Arabic', 'Geeza Pro', 'Segoe UI Arabic', 'Droid Arabic Naskh', 'Arabic Typesetting',
+    sans-serif;
+  --font-serif:
+    Georgia, 'Iowan Old Style', 'Times New Roman', 'Noto Naskh Arabic', 'Droid Arabic Naskh',
+    'Geeza Pro', 'Traditional Arabic', serif;
 
   --text-xs: 0.75rem; /* 12 */
   --text-sm: 0.8125rem; /* 13 */
@@ -63,6 +72,36 @@
     font-family: var(--font-sans);
     font-size: var(--text-base);
     line-height: 1.5;
+  }
+
+  /* Arabic script sits lower and carries more above and below the baseline
+     than Latin at the same size. A touch more size and leading keeps the same
+     visual weight the design system asks for, without changing the scale. */
+  :root:lang(ar) body {
+    font-size: 0.9375rem; /* 15 */
+    line-height: 1.7;
+  }
+
+  :lang(ar) h1,
+  :lang(ar) h2,
+  :lang(ar) h3 {
+    line-height: 1.45;
+  }
+
+  /* Tracking is a Latin typographic device. Applied to Arabic it breaks the
+     joins between letters, so the uppercase eyebrow labels drop it. */
+  :lang(ar) {
+    letter-spacing: normal !important;
+    text-transform: none !important;
+  }
+
+  /* `bdi` is a bidi isolate, not a typeface. Giving every isolated Latin run a
+     monospace face turned ordinary content — a date, a timezone, a guest's
+     email — into something that reads as code. Call sites that genuinely show
+     a code (a reward code) ask for `font-mono` themselves. */
+  :lang(ar) code {
+    font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+    font-feature-settings: 'tnum';
   }
 
   /* One visible focus treatment everywhere; never removed. */

@@ -52,7 +52,7 @@ export async function POST(request: Request) {
 
     const config = sheetsConfigFromEnv();
     if (!config) {
-      throw badRequest('Google Sheets is not configured. Set GOOGLE_APPLICATION_CREDENTIALS and GOOGLE_SHEET_ID.');
+      throw badRequest('errors.sheets.notConfigured');
     }
 
     await clearRange(config, reportClearRange());
@@ -72,7 +72,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ ...written, rowCount: rows.length });
   } catch (error) {
     if (error instanceof SheetsError) {
-      return toErrorResponse(new AppError('BAD_REQUEST', `${error.code}: ${error.message}`));
+      return toErrorResponse(
+        new AppError('BAD_REQUEST', 'errors.sheets.provider', {
+          params: { code: error.code, message: error.message },
+        }),
+      );
     }
     return toErrorResponse(error);
   }

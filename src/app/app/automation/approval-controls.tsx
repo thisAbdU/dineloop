@@ -3,15 +3,11 @@
 import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { Button } from '@/components/ui';
+import { useT } from '@/i18n/client';
+import type { MessageKey } from '@/i18n/en';
 
-const OUTCOME_COPY: Record<string, string> = {
-  ACCEPTED: 'Accepted by the provider. Accepted is not the same as delivered — check the test inbox.',
-  SIMULATED: 'Recorded as simulated. Nothing left this machine.',
-  BLOCKED: 'Blocked at dispatch: policy no longer permits this send.',
-  FAILED: 'The provider refused the send.',
-  UNKNOWN: 'The provider did not confirm. Reconcile before retrying — this will not retry itself.',
-  REJECTED: 'Rejected. Nothing was sent.',
-};
+/** Statuses with an explanation. Anything else is reported as its raw status. */
+const EXPLAINED = ['ACCEPTED', 'SIMULATED', 'BLOCKED', 'FAILED', 'UNKNOWN', 'REJECTED'];
 
 /**
  * Approve or reject one proposed follow-up.
@@ -25,6 +21,7 @@ export function ApprovalControls({ actionId }: { actionId: string }) {
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
 
   async function send(decision: 'approve' | 'reject') {
     setBusy(true);
@@ -41,16 +38,24 @@ export function ApprovalControls({ actionId }: { actionId: string }) {
         | null;
 
       if (!response.ok) {
-        setError(body?.error?.message ?? 'That could not be completed.');
+        setError(body?.error?.message ?? t('staff.automation.approvalFailed'));
         return;
       }
 
       const status = body?.status ?? 'DONE';
-      const reasons = body?.reasons?.length ? ` (${body.reasons.join(', ')})` : '';
-      setResult(`${OUTCOME_COPY[status] ?? status}${reasons}`);
+      const copy = EXPLAINED.includes(status)
+        ? t(`staff.automation.outcomeCopy.${status}` as MessageKey)
+        : status;
+      // Reason codes stay exactly as the server sent them: they are the audit
+      // record, and translating them would break the match with the log.
+      setResult(
+        body?.reasons?.length
+          ? t('staff.automation.outcomeReasons', { copy, reasons: body.reasons.join(', ') })
+          : copy,
+      );
       router.refresh();
     } catch {
-      setError('Could not reach the server. Check your connection and try again.');
+      setError(t('common.errors.network'));
     } finally {
       setBusy(false);
     }
@@ -60,10 +65,10 @@ export function ApprovalControls({ actionId }: { actionId: string }) {
     <div className="mt-3 border-t border-border pt-3">
       <div className="flex flex-wrap gap-2">
         <Button variant="primary" disabled={busy} onClick={() => send('approve')}>
-          {busy ? 'Working…' : 'Approve'}
+          {busy ? t('staff.automation.working') : t('staff.automation.approve')}
         </Button>
         <Button variant="danger" disabled={busy} onClick={() => send('reject')}>
-          Reject
+          {t('staff.automation.reject')}
         </Button>
       </div>
 

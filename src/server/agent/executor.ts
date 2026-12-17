@@ -6,6 +6,8 @@ import { getConfig } from '@/server/config';
 import { conflict, notFound } from '@/server/http/errors';
 import type { AgentActionType, ReasonCode } from '@/server/domain/enums';
 import { createUnsubscribeToken } from '@/server/domain/consent';
+import { DEFAULT_LOCALE, toLocale, type Locale } from '@/i18n/locale';
+import { formatDateLong } from '@/i18n/format';
 import { buildCandidateSnapshot, type EligibilityPolicy } from './candidates';
 import { renderReminder, type Decision } from './decision';
 import { claimActionForDispatch, settleAction, transitionAction } from './outbox';
@@ -18,7 +20,6 @@ import { claimActionForDispatch, settleAction, transitionAction } from './outbox
  * nothing else — it cannot name a recipient, an amount or a link.
  */
 
-const DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
 
 export type DispatchOutcome =
   | { status: 'ACCEPTED'; providerId?: string; providerCampaignId?: string }
@@ -41,7 +42,11 @@ export interface Dispatcher {
   /** True only for an adapter that can actually reach a provider. */
   readonly live: boolean;
   send(
-    message: { to: string; subject: string; body: string },
+    /**
+     * `locale` is the language the stored draft was written and approved in,
+     * carried so a renderer can set direction without re-deciding anything.
+     */
+    message: { to: string; subject: string; body: string; locale: Locale },
     hooks?: DispatchHooks,
   ): Promise<DispatchOutcome>;
 }
@@ -116,12 +121,24 @@ export async function recordAction(
   let previewBody: string | null = null;
   let recipientMasked: string | null = null;
 
+  // The recipient's own language, from their profile. Defaulted here rather
+  // than left undefined so a RECOVERY_REVIEW row still records something true.
+  let locale: Locale = DEFAULT_LOCALE;
+
   if (params.type === 'REMIND_REWARD') {
     const guest = await prisma.guest.findUnique({
       where: { id: params.guestId },
-      select: { name: true, normalizedEmail: true, rewards: { where: { id: params.rewardId ?? '' }, select: { expiresAt: true } } },
+      select: {
+        name: true,
+        normalizedEmail: true,
+        locale: true,
+        rewards: { where: { id: params.rewardId ?? '' }, select: { expiresAt: true } },
+      },
     });
-    if (!guest) throw notFound('Guest not found.');
+    if (!guest) throw notFound('errors.guest.notFound');
+
+    // An unrecognised stored value falls back rather than selecting nothing.
+    locale = toLocale(guest.locale);
 
     const expiresAt = guest.rewards[0]?.expiresAt ?? now;
     const rendered = renderReminder({
@@ -129,11 +146,14 @@ export async function recordAction(
       guestName: guest.name,
       restaurantName: params.restaurantName,
       offerTerms: params.offerTerms,
-      expiresOn: DATE.format(expiresAt),
+      // The expiry date reads in the recipient's language; the instant it
+      // names is unchanged.
+      expiresOn: formatDateLong(expiresAt, locale),
       unsubscribeUrl: new URL(
         `/unsubscribe/${encodeURIComponent(createUnsubscribeToken(params.guestId))}`,
         getConfig().APP_BASE_URL,
       ).toString(),
+      locale,
     });
 
     previewSubject = rendered.subject;
@@ -155,6 +175,9 @@ export async function recordAction(
         type: params.type,
         dedupeKey,
         status,
+        // Stored with the draft, so the preview, the approval and the dispatch
+        // all refer to the same message in the same language.
+        locale,
         previewSubject,
         previewBody,
         recipientMasked,
@@ -170,7 +193,7 @@ export async function recordAction(
       select: { id: true, status: true },
     });
     if (winner) return { ...winner, created: false };
-    throw conflict('Could not record that follow-up.');
+    throw conflict('errors.action.recordFailed');
   }
 }
 
@@ -202,6 +225,7 @@ export async function dispatchAction(
       type: true,
       status: true,
       rewardId: true,
+      locale: true,
       previewSubject: true,
       previewBody: true,
       guest: {
@@ -212,8 +236,8 @@ export async function dispatchAction(
       },
     },
   });
-  if (!action) throw notFound('That follow-up was not found.');
-  if (action.status !== 'READY') throw conflict('Only an approved follow-up can be dispatched.');
+  if (!action) throw notFound('errors.action.notFound');
+  if (action.status !== 'READY') throw conflict('errors.action.notApproved');
 
   const policy: EligibilityPolicy = action.guest.restaurant.policy ?? {
     reminderWindowDays: 3,
@@ -239,7 +263,7 @@ export async function dispatchAction(
   }
 
   if (!(await claimActionForDispatch({ actionId: action.id, owner: params.owner }, { prisma, clock }))) {
-    throw conflict('That follow-up is already being sent.');
+    throw conflict('errors.action.alreadySending');
   }
 
   const outcome = await dispatcher.send(
@@ -247,6 +271,7 @@ export async function dispatchAction(
       to: action.guest.normalizedEmail,
       subject: action.previewSubject ?? '',
       body: action.previewBody ?? '',
+      locale: toLocale(action.locale),
     },
     {
       // Recorded while the action is still SENDING, so an id exists even if

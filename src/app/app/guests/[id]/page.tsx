@@ -5,21 +5,16 @@ import { loadGuestDetail } from '@/server/domain/directory';
 import { formatMinor } from '@/server/domain/money';
 import { AppError } from '@/server/http/errors';
 import { EmptyState, Panel, StatusLabel } from '@/components/ui';
+import { getLocale, getT } from '@/i18n/server';
+import { formatDate, formatWhenWithYear } from '@/i18n/format';
+import { isUserText, render } from '@/i18n/message';
+import { withNode } from '@/i18n/rich';
 
 export const dynamic = 'force-dynamic';
 
-const DATE = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
-const WHEN = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-});
-
 export default async function GuestDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const restaurant = await getDemoRestaurant();
+  const [restaurant, locale, t] = await Promise.all([getDemoRestaurant(), getLocale(), getT()]);
 
   let guest;
   try {
@@ -35,46 +30,68 @@ export default async function GuestDetailPage({ params }: { params: Promise<{ id
     <>
       <p className="mb-2 text-base">
         <Link href="/app/guests" className="text-accent underline underline-offset-4">
-          Guests
+          {t('staff.nav.guests')}
         </Link>
       </p>
 
       <header className="mb-6">
-        <h1 className="text-xl">{guest.name}</h1>
+        <h1 dir="auto" className="text-xl">
+          {guest.name}
+        </h1>
         <p className="mt-1 text-base text-secondary">
-          {guest.email} · joined {DATE.format(guest.createdAt)}
+          {withNode(
+            t('staff.guest.joined', { email: '{email}', date: formatDate(guest.createdAt, locale) }),
+            'email',
+            <bdi dir="ltr">{guest.email}</bdi>,
+          )}
         </p>
       </header>
 
       <section
-        aria-label="Summary"
+        aria-label={t('staff.guest.summary')}
         className="flex flex-col divide-y divide-border rounded-[var(--radius-panel)] border border-border bg-surface sm:flex-row sm:divide-x sm:divide-y-0"
       >
-        <Figure label="Visits" value={String(guest.visitCount)} />
-        <Figure label="Lifetime spend" value={formatMinor(guest.lifetimeSpendMinor, restaurant.currency)} />
+        <Figure label={t('staff.guest.visits')} value={t.number(guest.visitCount)} />
         <Figure
-          label="Last visit"
-          value={guest.lastVisitAt ? DATE.format(guest.lastVisitAt) : 'Never'}
+          label={t('staff.guest.lifetimeSpend')}
+          value={formatMinor(guest.lifetimeSpendMinor, restaurant.currency, locale)}
         />
-        <Figure label="Email consent" value={guest.marketingOptIn ? 'Opted in' : 'No consent'} />
+        <Figure
+          label={t('staff.guest.lastVisit')}
+          value={guest.lastVisitAt ? formatDate(guest.lastVisitAt, locale) : t('common.states.never')}
+        />
+        <Figure
+          label={t('staff.guest.emailConsent')}
+          value={guest.marketingOptIn ? t('staff.guests.consent.in') : t('staff.guests.consent.out')}
+        />
       </section>
 
       {guest.openCases.length > 0 ? (
         <div className="mt-6">
-          <Panel title="Open complaint">
+          <Panel title={t('staff.guest.openComplaint')}>
             <ul className="flex flex-col gap-4">
               {guest.openCases.map((item) => (
                 <li key={item.id}>
                   <p className="text-base font-medium text-ink">
-                    Rated {item.rating}/5 on {DATE.format(item.createdAt)}
+                    {t('staff.guest.ratedOn', {
+                      rating: item.rating,
+                      date: formatDate(item.createdAt, locale),
+                    })}
                   </p>
-                  {item.comment ? <p className="mt-1 text-base text-secondary">{item.comment}</p> : null}
+                  {/* The guest's own words: untranslated, in their direction. */}
+                  {item.comment ? (
+                    <p dir="auto" className="mt-1 text-base text-secondary">
+                      {item.comment}
+                    </p>
+                  ) : null}
                   <p className="mt-2 text-sm text-secondary">
-                    Resolve this from the{' '}
-                    <Link href="/app/feedback" className="text-accent underline underline-offset-4">
-                      feedback queue
-                    </Link>
-                    .
+                    {withNode(
+                      t('staff.guest.resolveFrom'),
+                      'link',
+                      <Link href="/app/feedback" className="text-accent underline underline-offset-4">
+                        {t('staff.guest.resolveFrom.link')}
+                      </Link>,
+                    )}
                   </p>
                 </li>
               ))}
@@ -84,49 +101,75 @@ export default async function GuestDetailPage({ params }: { params: Promise<{ id
       ) : null}
 
       <div className="mt-6 grid gap-5 lg:grid-cols-2">
-        <Panel title="Rewards">
+        <Panel title={t('staff.guest.rewards')}>
           {guest.rewards.length === 0 ? (
-            <EmptyState title="No rewards issued" />
+            <EmptyState title={t('staff.guest.rewards.empty')} />
           ) : (
             <ul className="divide-y divide-border">
               {guest.rewards.map((reward) => (
                 <li key={reward.id} className="py-3 first:pt-0 last:pb-0">
                   <div className="flex items-start justify-between gap-4">
-                    <p className="text-base text-ink">{reward.terms}</p>
+                    <p dir="auto" className="text-base text-ink">
+                      {reward.terms}
+                    </p>
                     <StatusLabel
                       tone={reward.usable ? 'good' : reward.status === 'REDEEMED' ? 'neutral' : 'review'}
                     >
-                      {reward.usable ? 'Unused' : reward.status === 'REDEEMED' ? 'Redeemed' : 'Expired'}
+                      {reward.usable
+                        ? t('staff.guest.reward.unused')
+                        : reward.status === 'REDEEMED'
+                          ? t('staff.guest.reward.redeemed')
+                          : t('staff.guest.reward.expired')}
                     </StatusLabel>
                   </div>
                   <p className="mt-1 text-sm text-secondary">
-                    Code ending {reward.codeLast4} · issued {DATE.format(reward.issuedAt)} ·{' '}
-                    {reward.redeemedAt
-                      ? `redeemed ${DATE.format(reward.redeemedAt)}`
-                      : `expires ${DATE.format(reward.expiresAt)}`}
+                    {withNode(
+                      reward.redeemedAt
+                        ? t('staff.guest.reward.meta.redeemed', {
+                            last4: '{last4}',
+                            issued: formatDate(reward.issuedAt, locale),
+                            redeemed: formatDate(reward.redeemedAt, locale),
+                          })
+                        : t('staff.guest.reward.meta.expires', {
+                            last4: '{last4}',
+                            issued: formatDate(reward.issuedAt, locale),
+                            expires: formatDate(reward.expiresAt, locale),
+                          }),
+                      'last4',
+                      // Part of an exact code: never reordered by direction.
+                      <bdi dir="ltr" className="font-mono">
+                        {reward.codeLast4}
+                      </bdi>,
+                    )}
                   </p>
                 </li>
               ))}
             </ul>
           )}
-          <p className="mt-4 text-sm text-secondary">
-            Only the last four characters are shown. Redeem from the order, using the code the guest shows
-            you.
-          </p>
+          <p className="mt-4 text-sm text-secondary">{t('staff.guest.reward.codeNote')}</p>
         </Panel>
 
-        <Panel title="History">
+        <Panel title={t('staff.guest.history')}>
           {guest.timeline.length === 0 ? (
-            <EmptyState title="Nothing recorded yet" />
+            <EmptyState title={t('staff.guest.history.empty')} />
           ) : (
             <ol className="divide-y divide-border">
               {guest.timeline.map((entry) => (
                 <li key={entry.id} className="py-3 first:pt-0 last:pb-0">
                   <div className="flex items-baseline justify-between gap-4">
-                    <p className="text-base font-medium text-ink">{entry.title}</p>
-                    <span className="shrink-0 text-sm text-secondary">{WHEN.format(entry.at)}</span>
+                    <p className="text-base font-medium text-ink">{render(t, entry.title)}</p>
+                    <span className="shrink-0 text-sm text-secondary">
+                      {formatWhenWithYear(entry.at, locale)}
+                    </span>
                   </div>
-                  <p className="mt-0.5 text-sm text-secondary">{entry.detail}</p>
+                  {/* Only a detail the restaurant or guest wrote gets dir="auto";
+                      a translated one already matches the page. */}
+                  <p
+                    dir={isUserText(entry.detail) ? 'auto' : undefined}
+                    className="mt-0.5 text-sm text-secondary"
+                  >
+                    {render(t, entry.detail)}
+                  </p>
                 </li>
               ))}
             </ol>

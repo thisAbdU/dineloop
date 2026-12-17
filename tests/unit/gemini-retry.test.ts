@@ -80,6 +80,7 @@ describe('the adapter still cannot be reached from a test', () => {
         },
         offerTerms: 'Complimentary bruschetta.',
         restaurantName: 'Test Casa',
+        locale: 'en',
       }),
     ).rejects.toThrow(/Blocked a network call/);
   });

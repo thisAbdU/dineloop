@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Button, StatusLabel, cx } from '@/components/ui';
 import { formatMinor } from '@/server/domain/money';
 import type { StaffMenuItem } from '@/server/domain/menu';
+import { useT } from '@/i18n/client';
 
 /**
  * Price and availability, edited in place.
@@ -21,11 +22,12 @@ export function MenuRows({
   currency: string;
 }) {
   const [active, setActive] = useState(categories[0] ?? '');
+  const t = useT();
   const visible = items.filter((item) => item.categoryName === active);
 
   return (
     <>
-      <div role="tablist" aria-label="Menu categories" className="mb-4 flex flex-wrap gap-1">
+      <div role="tablist" aria-label={t('staff.menu.categories')} className="mb-4 flex flex-wrap gap-1">
         {categories.map((category) => (
           <button
             key={category}
@@ -39,6 +41,7 @@ export function MenuRows({
                 ? 'border-accent bg-accent-pale font-medium text-ink'
                 : 'border-border bg-surface text-secondary hover:bg-accent-pale',
             )}
+            dir="auto"
           >
             {category}
           </button>
@@ -48,15 +51,23 @@ export function MenuRows({
       <div className="overflow-x-auto rounded-[var(--radius-panel)] border border-border bg-surface">
         <table className="w-full min-w-[720px] border-collapse text-base">
           <thead>
-            <tr className="border-b border-border bg-surface text-left text-sm text-secondary">
+            <tr className="border-b border-border bg-surface text-start text-sm text-secondary">
               {/* Sticky, for the same reason as the guest table. */}
-              <th scope="col" className="sticky left-0 z-10 bg-inherit px-5 py-3 font-medium">
-                Item
+              <th scope="col" className="sticky start-0 z-10 bg-inherit px-5 py-3 font-medium">
+                {t('staff.menu.column.item')}
               </th>
-              <th scope="col" className="px-5 py-3 font-medium">Price</th>
-              <th scope="col" className="px-5 py-3 font-medium">Available</th>
-              <th scope="col" className="px-5 py-3 font-medium">Reward eligible</th>
-              <th scope="col" className="px-5 py-3 font-medium">Save</th>
+              <th scope="col" className="px-5 py-3 font-medium">
+                {t('staff.menu.column.price')}
+              </th>
+              <th scope="col" className="px-5 py-3 font-medium">
+                {t('staff.menu.column.available')}
+              </th>
+              <th scope="col" className="px-5 py-3 font-medium">
+                {t('staff.menu.column.rewardEligible')}
+              </th>
+              <th scope="col" className="px-5 py-3 font-medium">
+                {t('staff.menu.column.save')}
+              </th>
             </tr>
           </thead>
           <tbody>
@@ -77,6 +88,7 @@ function MenuRow({ item, currency }: { item: StaffMenuItem; currency: string }) 
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
 
   const dirty =
     price !== (item.priceMinor / 100).toFixed(2) ||
@@ -86,7 +98,7 @@ function MenuRow({ item, currency }: { item: StaffMenuItem; currency: string }) 
   async function save() {
     const parsed = Number(price);
     if (!Number.isFinite(parsed) || parsed < 0) {
-      setError('Enter a price of zero or more.');
+      setError(t('staff.menu.priceInvalid'));
       return;
     }
     // Round rather than truncate so 7.615 does not quietly become 7.61.
@@ -106,7 +118,7 @@ function MenuRow({ item, currency }: { item: StaffMenuItem; currency: string }) 
         | null;
 
       if (!response.ok || typeof body?.priceMinor !== 'number') {
-        setError(body?.error?.message ?? 'Could not save that change.');
+        setError(body?.error?.message ?? t('staff.menu.saveError'));
         return;
       }
 
@@ -114,7 +126,7 @@ function MenuRow({ item, currency }: { item: StaffMenuItem; currency: string }) 
       setSaved(body.priceMinor);
       setPrice((body.priceMinor / 100).toFixed(2));
     } catch {
-      setError('Could not reach the server. Check your connection and try again.');
+      setError(t('common.errors.network'));
     } finally {
       setBusy(false);
     }
@@ -122,9 +134,13 @@ function MenuRow({ item, currency }: { item: StaffMenuItem; currency: string }) 
 
   return (
     <tr className="border-b border-border bg-surface last:border-b-0">
-      <th scope="row" className="sticky left-0 z-10 bg-inherit px-5 py-3 text-left font-normal">
-        <span className="font-medium text-ink">{item.name}</span>
-        <span className="block text-sm text-secondary">{item.description}</span>
+      <th scope="row" className="sticky start-0 z-10 bg-inherit px-5 py-3 text-start font-normal">
+        <span dir="auto" className="font-medium text-ink">
+          {item.name}
+        </span>
+        <span dir="auto" className="block text-sm text-secondary">
+          {item.description}
+        </span>
         {error ? (
           <span role="alert" className="mt-1 block text-sm text-danger">
             {error}
@@ -132,17 +148,20 @@ function MenuRow({ item, currency }: { item: StaffMenuItem; currency: string }) 
         ) : null}
         {saved !== null ? (
           <span className="mt-1 block text-sm text-success">
-            Saved · now {formatMinor(saved, currency)}
+            {t('staff.menu.savedNow', { amount: formatMinor(saved, currency, t.locale) })}
           </span>
         ) : null}
       </th>
       <td className="px-5 py-3">
         <label className="sr-only" htmlFor={`price-${item.id}`}>
-          Price for {item.name}
+          {t('staff.menu.priceFor', { item: item.name })}
         </label>
         <input
           id={`price-${item.id}`}
           inputMode="decimal"
+          // A canonical decimal the server parses: typed left to right, with
+          // "." as the separator, in either interface.
+          dir="ltr"
           value={price}
           onChange={(event) => setPrice(event.target.value)}
           className="min-h-[44px] w-[6.5rem] rounded-[var(--radius-control)] border border-border bg-surface px-3 text-base tabular-nums text-ink"
@@ -156,7 +175,9 @@ function MenuRow({ item, currency }: { item: StaffMenuItem; currency: string }) 
             onChange={(event) => setAvailable(event.target.checked)}
             className="size-5 accent-[var(--color-accent)]"
           />
-          <StatusLabel tone={available ? 'good' : 'review'}>{available ? 'Yes' : 'Sold out'}</StatusLabel>
+          <StatusLabel tone={available ? 'good' : 'review'}>
+            {available ? t('common.states.yes') : t('staff.menu.soldOut')}
+          </StatusLabel>
         </label>
       </td>
       <td className="px-5 py-3">
@@ -167,12 +188,14 @@ function MenuRow({ item, currency }: { item: StaffMenuItem; currency: string }) 
             onChange={(event) => setRewardEligible(event.target.checked)}
             className="size-5 accent-[var(--color-accent)]"
           />
-          <span className="text-sm text-secondary">{rewardEligible ? 'Yes' : 'No'}</span>
+          <span className="text-sm text-secondary">
+            {rewardEligible ? t('common.states.yes') : t('common.states.no')}
+          </span>
         </label>
       </td>
       <td className="px-5 py-3">
         <Button onClick={save} disabled={busy || !dirty}>
-          {busy ? 'Saving…' : 'Save'}
+          {busy ? t('common.actions.saving') : t('common.actions.save')}
         </Button>
       </td>
     </tr>

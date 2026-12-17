@@ -1,5 +1,8 @@
 import { readUnsubscribeToken } from '@/server/domain/consent';
 import { db } from '@/server/db/client';
+import { getLocale, getT } from '@/i18n/server';
+import { DIRECTION } from '@/i18n/locale';
+import { LanguageSwitch } from '@/i18n/language-switch';
 import { UnsubscribeForm } from './unsubscribe-form';
 
 export const dynamic = 'force-dynamic';
@@ -12,6 +15,7 @@ export const dynamic = 'force-dynamic';
  */
 export default async function UnsubscribePage({ params }: { params: Promise<{ token: string }> }) {
   const { token } = await params;
+  const [locale, t] = await Promise.all([getLocale(), getT()]);
 
   const guestId = readUnsubscribeToken(decodeURIComponent(token));
   const guest = guestId
@@ -22,23 +26,22 @@ export default async function UnsubscribePage({ params }: { params: Promise<{ to
     : null;
 
   return (
-    <main className="mx-auto max-w-[560px] px-5 py-12">
-      <h1 className="font-serif text-xl">Promotional email</h1>
+    <main dir={DIRECTION[locale]} className="mx-auto max-w-[560px] px-5 py-12">
+      <div className="mb-6 flex justify-end">
+        <LanguageSwitch current={locale} label={t('common.language')} />
+      </div>
+      <h1 className="font-serif text-xl">{t('guest.unsubscribe.title')}</h1>
 
       {!guest ? (
-        <p className="mt-4 text-base text-secondary">
-          That unsubscribe link is not valid or has expired. Please ask a member of staff and they can
-          update your preferences.
-        </p>
+        <p className="mt-4 text-base text-secondary">{t('guest.unsubscribe.invalid')}</p>
       ) : !guest.marketingOptIn ? (
         <p className="mt-4 text-base text-secondary">
-          You are already unsubscribed from promotional email from {guest.restaurant.name}.
+          {t('guest.unsubscribe.already', { venue: guest.restaurant.name })}
         </p>
       ) : (
         <>
           <p className="mt-4 text-base text-secondary">
-            Confirm below to stop promotional email from {guest.restaurant.name}. Any reward you already
-            hold stays valid.
+            {t('guest.unsubscribe.confirm', { venue: guest.restaurant.name })}
           </p>
           <UnsubscribeForm token={decodeURIComponent(token)} venue={guest.restaurant.name} />
         </>

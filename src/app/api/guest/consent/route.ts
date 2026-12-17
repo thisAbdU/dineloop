@@ -17,7 +17,7 @@ export async function POST(request: Request) {
     const { allowed } = await readJson(request, bodySchema);
 
     const current = await getSessionGuest();
-    if (!current) throw unauthenticated('Join first to manage your email preferences.');
+    if (!current) throw unauthenticated('errors.auth.joinFirst');
 
     await setMarketingConsent({ guestId: current.guestId, allowed, source: 'GUEST_WALLET' });
     return NextResponse.json({ allowed });

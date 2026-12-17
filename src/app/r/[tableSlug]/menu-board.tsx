@@ -6,6 +6,7 @@ import { Sheet } from '@/components/sheet';
 import { cx } from '@/components/ui';
 import { formatMinor } from '@/server/domain/money';
 import type { PublicMenuCategory, PublicMenuItem } from '@/server/domain/menu';
+import { useT } from '@/i18n/client';
 import { AssistantSheet } from './assistant-sheet';
 
 type Cart = Record<string, number>;
@@ -50,6 +51,7 @@ export function MenuBoard({
   const [status, setStatus] = useState<'idle' | 'sending' | 'sent'>('idle');
   const [error, setError] = useState<string | null>(null);
   const [sentOrderId, setSentOrderId] = useState<string | null>(null);
+  const t = useT();
 
   // One key per submission attempt. Retrying after a failed send reuses it, so
   // a request that actually reached the server cannot become a second order.
@@ -101,7 +103,7 @@ export function MenuBoard({
         | null;
 
       if (!response.ok || !body?.id) {
-        setError(body?.error?.message ?? 'Could not send your order. Please try again or ask staff.');
+        setError(body?.error?.message ?? t('guest.cart.error'));
         setStatus('idle');
         return;
       }
@@ -111,7 +113,7 @@ export function MenuBoard({
       setCart({});
       idempotencyKey.current = crypto.randomUUID();
     } catch {
-      setError('Could not reach the restaurant. Check your connection, or ask a member of staff.');
+      setError(t('common.errors.venueNetwork'));
       setStatus('idle');
     }
   }
@@ -119,7 +121,7 @@ export function MenuBoard({
   return (
     <>
       <nav
-        aria-label="Menu sections"
+        aria-label={t('guest.menu.sections')}
         className="sticky top-0 z-10 border-b border-border/70 bg-paper/90 backdrop-blur-[6px]"
       >
         <ul className="flex gap-2 overflow-x-auto px-5 py-3 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
@@ -127,6 +129,7 @@ export function MenuBoard({
             <li key={category.id}>
               <a
                 href={`#category-${category.id}`}
+                dir="auto"
                 className="inline-flex min-h-[40px] items-center whitespace-nowrap rounded-[var(--radius-guest-pill)] border border-border bg-surface px-4 text-base text-ink transition-colors duration-150 hover:border-accent hover:bg-accent-pale"
               >
                 {category.name}
@@ -142,8 +145,10 @@ export function MenuBoard({
           onClick={() => setAssistantOpen(true)}
           className="inline-flex min-h-[44px] w-full items-center justify-between rounded-[var(--radius-guest)] border border-border bg-surface px-5 text-base text-ink transition-colors duration-150 hover:border-accent hover:bg-accent-pale"
         >
-          <span className="font-medium">Ask about the menu</span>
-          <span aria-hidden className="text-secondary">
+          <span className="font-medium">{t('guest.menu.askAssistant')}</span>
+          {/* A direction-dependent arrow: it means "onwards", so it follows the
+              reading direction rather than pointing out of the page in Arabic. */}
+          <span aria-hidden className="text-secondary rtl:-scale-x-100">
             →
           </span>
         </button>
@@ -152,7 +157,9 @@ export function MenuBoard({
       <main className={count > 0 ? 'pb-32' : 'pb-14'}>
         {categories.map((category) => (
           <section key={category.id} id={`category-${category.id}`} className="scroll-mt-20 px-5 pt-9">
-            <h2 className="font-serif text-xl tracking-[-0.01em] text-ink">{category.name}</h2>
+            <h2 dir="auto" className="font-serif text-xl tracking-[-0.01em] text-ink">
+              {category.name}
+            </h2>
 
             <ul className="mt-4 flex flex-col gap-3">
               {category.items.map((item) => (
@@ -167,7 +174,12 @@ export function MenuBoard({
                       is as tall as its text and no taller. */}
                   <div className="flex items-start justify-between gap-4">
                     <div className="min-w-0">
+                      {/* Kitchen-authored text. It is whatever language the
+                          menu was written in — often not the one the guest
+                          picked — so each block reads in its own direction
+                          rather than inheriting the page's. */}
                       <p
+                        dir="auto"
                         className={cx(
                           'text-md font-medium',
                           item.available ? 'text-ink' : 'text-secondary line-through decoration-1',
@@ -175,12 +187,18 @@ export function MenuBoard({
                       >
                         {item.name}
                       </p>
-                      <p className="mt-1 text-base leading-[1.5] text-secondary">{item.description}</p>
+                      <p dir="auto" className="mt-1 text-base leading-[1.5] text-secondary">
+                        {item.description}
+                      </p>
                       {item.allergenStatus === 'VERIFIED' && item.allergenNotes ? (
-                        <p className="mt-1.5 text-sm text-secondary">{item.allergenNotes}</p>
+                        <p dir="auto" className="mt-1.5 text-sm text-secondary">
+                          {item.allergenNotes}
+                        </p>
                       ) : null}
                       {!item.available ? (
-                        <p className="mt-1.5 text-sm font-medium text-warning">Not available today</p>
+                        <p className="mt-1.5 text-sm font-medium text-warning">
+                          {t('guest.menu.unavailable')}
+                        </p>
                       ) : null}
                     </div>
 
@@ -191,7 +209,7 @@ export function MenuBoard({
                           item.available ? 'text-accent' : 'text-secondary',
                         )}
                       >
-                        {formatMinor(item.priceMinor, currency)}
+                        {formatMinor(item.priceMinor, currency, t.locale)}
                       </span>
                       {item.available ? (
                         cart[item.id] ? (
@@ -204,7 +222,7 @@ export function MenuBoard({
                           <button
                             type="button"
                             onClick={() => change(item.id, 1)}
-                            aria-label={`Add ${item.name}`}
+                            aria-label={t('guest.menu.addItem', { item: item.name })}
                             className="inline-flex size-11 items-center justify-center rounded-full bg-accent text-xl leading-none text-white transition-colors duration-150 hover:bg-accent-deep"
                           >
                             <span aria-hidden>+</span>
@@ -222,17 +240,17 @@ export function MenuBoard({
 
       {count > 0 ? (
         <div className="fixed inset-x-0 bottom-0 z-20 px-4 pb-4">
-          <div className="mx-auto flex max-w-[560px] items-center justify-between gap-4 rounded-full border border-border bg-surface py-2.5 pl-6 pr-2.5 shadow-[var(--shadow-guest)]">
+          <div className="mx-auto flex max-w-[560px] items-center justify-between gap-4 rounded-full border border-border bg-surface py-2.5 ps-6 pe-2.5 shadow-[var(--shadow-guest)]">
             <p className="text-base">
-              <span className="font-medium text-ink">
-                {count} {count === 1 ? 'item' : 'items'}
-              </span>
+              <span className="font-medium text-ink">{t.plural('guest.cart.count', count)}</span>
               <span className="block text-sm text-secondary">
-                about {formatMinor(estimatedMinor, currency)}
+                {t('guest.cart.approximate', {
+                  amount: formatMinor(estimatedMinor, currency, t.locale),
+                })}
               </span>
             </p>
             <GuestButton variant="primary" onClick={() => setReviewOpen(true)}>
-              Review order
+              {t('guest.cart.review')}
             </GuestButton>
           </div>
         </div>
@@ -241,21 +259,19 @@ export function MenuBoard({
       <Sheet
         open={reviewOpen}
         onClose={() => setReviewOpen(false)}
-        title="Your order"
-        description="Sent to the kitchen as a request. You pay staff as usual."
+        title={t('guest.cart.title')}
+        description={t('guest.cart.description')}
       >
         {status === 'sent' ? (
           <div>
-            <p className="font-serif text-lg text-ink">Order request sent to staff.</p>
-            <p className="mt-2 text-base text-secondary">
-              This is an order request, not a payment. A member of staff will confirm it at your table.
-            </p>
+            <p className="font-serif text-lg text-ink">{t('guest.cart.sent.title')}</p>
+            <p className="mt-2 text-base text-secondary">{t('guest.cart.sent.detail')}</p>
             <div className="mt-6 flex flex-wrap gap-2">
               <Link
                 href={`/r/${tableSlug}/orders`}
                 className="inline-flex min-h-[44px] items-center rounded-[var(--radius-guest-pill)] border border-border bg-surface px-5 text-base font-medium text-ink hover:bg-accent-pale"
               >
-                Track this order
+                {t('guest.cart.track')}
               </Link>
               <GuestButton
                 onClick={() => {
@@ -263,13 +279,15 @@ export function MenuBoard({
                   setReviewOpen(false);
                 }}
               >
-                Back to the menu
+                {t('guest.cart.backToMenu')}
               </GuestButton>
             </div>
-            {sentOrderId ? <p className="sr-only">Order {sentOrderId} recorded.</p> : null}
+            {sentOrderId ? (
+              <p className="sr-only">{t('guest.cart.sent.recorded', { id: sentOrderId })}</p>
+            ) : null}
           </div>
         ) : lines.length === 0 ? (
-          <p className="text-base text-secondary">Your order is empty.</p>
+          <p className="text-base text-secondary">{t('guest.cart.empty')}</p>
         ) : (
           <div>
             <ul className="flex flex-col gap-2">
@@ -279,9 +297,13 @@ export function MenuBoard({
                   className="flex items-center justify-between gap-4 rounded-[var(--radius-guest)] border border-border px-4 py-3"
                 >
                   <div className="min-w-0">
-                    <p className="text-base font-medium text-ink">{line.item.name}</p>
+                    <p dir="auto" className="text-base font-medium text-ink">
+                      {line.item.name}
+                    </p>
                     <p className="text-sm font-medium text-accent">
-                      {formatMinor(line.item.priceMinor, currency)} each
+                      {t('guest.cart.eachPrice', {
+                        amount: formatMinor(line.item.priceMinor, currency, t.locale),
+                      })}
                     </p>
                   </div>
                   <Stepper
@@ -294,14 +316,12 @@ export function MenuBoard({
             </ul>
 
             <div className="mt-5 flex items-baseline justify-between border-t border-border pt-4">
-              <span className="text-base text-secondary">Estimated subtotal</span>
+              <span className="text-base text-secondary">{t('guest.cart.estimatedSubtotal')}</span>
               <span className="font-serif text-lg tabular-nums text-accent">
-                {formatMinor(estimatedMinor, currency)}
+                {formatMinor(estimatedMinor, currency, t.locale)}
               </span>
             </div>
-            <p className="mt-1 text-sm text-secondary">
-              Staff confirm the final amount from the kitchen&rsquo;s prices.
-            </p>
+            <p className="mt-1 text-sm text-secondary">{t('guest.cart.finalAmountNote')}</p>
 
             {error ? (
               <p role="alert" className="mt-4 text-base text-danger">
@@ -315,7 +335,7 @@ export function MenuBoard({
               disabled={status === 'sending'}
               onClick={send}
             >
-              {status === 'sending' ? 'Sending…' : 'Send order to staff'}
+              {status === 'sending' ? t('guest.cart.sending') : t('guest.cart.send')}
             </GuestButton>
           </div>
         )}
@@ -341,13 +361,15 @@ function Stepper({
   quantity: number;
   onChange: (delta: number) => void;
 }) {
+  const t = useT();
+
   return (
     <div className="flex items-center rounded-[var(--radius-guest-pill)] border border-border bg-surface">
       <button
         type="button"
         onClick={() => onChange(-1)}
-        aria-label={`Remove one ${label}`}
-        className="min-h-[44px] min-w-[44px] rounded-l-[var(--radius-guest-pill)] text-lg text-ink transition-colors duration-150 hover:bg-accent-pale"
+        aria-label={t('guest.menu.removeOne', { item: label })}
+        className="min-h-[44px] min-w-[44px] rounded-s-[var(--radius-guest-pill)] text-lg text-ink transition-colors duration-150 hover:bg-accent-pale"
       >
         −
       </button>
@@ -358,8 +380,8 @@ function Stepper({
         type="button"
         onClick={() => onChange(1)}
         disabled={quantity >= MAX_PER_ITEM}
-        aria-label={`Add one ${label}`}
-        className="min-h-[44px] min-w-[44px] rounded-r-[var(--radius-guest-pill)] text-lg text-ink transition-colors duration-150 hover:bg-accent-pale disabled:opacity-40"
+        aria-label={t('guest.menu.addOne', { item: label })}
+        className="min-h-[44px] min-w-[44px] rounded-e-[var(--radius-guest-pill)] text-lg text-ink transition-colors duration-150 hover:bg-accent-pale disabled:opacity-40"
       >
         +
       </button>

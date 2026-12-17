@@ -1,4 +1,6 @@
 import { getConfig } from '@/server/config';
+import { DEFAULT_LOCALE, DIRECTION, type Locale } from '@/i18n/locale';
+import { getTranslator } from '@/i18n/translate';
 import type { Dispatcher, DispatchOutcome } from '@/server/agent/executor';
 import {
   ResendError,
@@ -35,29 +37,57 @@ export function escapeHtml(text: string): string {
     .replace(/'/g, '&#39;');
 }
 
-/** Plain-text body to simple, escaped HTML. No tracking pixel, no remote asset. */
+/**
+ * Plain-text body to simple, escaped HTML. No tracking pixel, no remote asset.
+ *
+ * Direction is set on the document *and* repeated as an inline `direction` and
+ * `text-align` on each block. Mail clients are not browsers: Gmail's web view
+ * strips the <html> element entirely and keeps only the body markup, so an
+ * attribute there alone is not enough to make an Arabic message read right to
+ * left. The inline styles are what actually survive.
+ *
+ * Fonts are named, not fetched: an Arabic webfont would be a remote asset in
+ * an email, which is exactly what this renderer refuses to emit.
+ */
 export function renderBroadcastHtml(params: {
   body: string;
   restaurantName: string;
+  locale?: Locale;
 }): string {
+  const locale = params.locale ?? DEFAULT_LOCALE;
+  const dir = DIRECTION[locale];
+  const align = dir === 'rtl' ? 'right' : 'left';
+  const t = getTranslator(locale);
+
+  const blockStyle = `margin:0 0 14px;direction:${dir};text-align:${align};`;
   const paragraphs = params.body
     .split(/\n{2,}/)
-    .map((block) => `<p style="margin:0 0 14px;">${escapeHtml(block).replace(/\n/g, '<br />')}</p>`)
+    .map((block) => `<p style="${blockStyle}">${escapeHtml(block).replace(/\n/g, '<br />')}</p>`)
     .join('\n');
+
+  const serif =
+    dir === 'rtl'
+      ? "'Noto Naskh Arabic','Geeza Pro','Traditional Arabic',Georgia,serif"
+      : "Georgia,'Times New Roman',serif";
 
   return [
     '<!doctype html>',
-    '<html lang="en"><body style="margin:0;padding:24px;background:#f8f3e9;',
-    'font-family:Georgia,\'Times New Roman\',serif;color:#222923;">',
-    '<div style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #dfe2d9;',
-    'border-radius:10px;padding:24px;">',
-    `<p style="margin:0 0 18px;font-size:20px;">${escapeHtml(params.restaurantName)}</p>`,
+    `<html lang="${locale}" dir="${dir}"><body style="margin:0;padding:24px;background:#f8f3e9;`,
+    `font-family:${serif};color:#222923;direction:${dir};text-align:${align};">`,
+    `<div dir="${dir}" style="max-width:560px;margin:0 auto;background:#ffffff;border:1px solid #dfe2d9;`,
+    `border-radius:10px;padding:24px;direction:${dir};text-align:${align};">`,
+    `<p style="margin:0 0 18px;font-size:20px;direction:${dir};text-align:${align};">`,
+    escapeHtml(params.restaurantName),
+    '</p>',
     paragraphs,
     // Resend substitutes this placeholder with the per-contact unsubscribe
-    // link and refuses a broadcast without one. Deliberately unescaped.
-    '<p style="margin:18px 0 0;font-size:13px;color:#6b705f;">',
-    `${escapeHtml(params.restaurantName)} sent this because you opted in. `,
-    '<a href="{{{RESEND_UNSUBSCRIBE_URL}}}" style="color:#6b705f;">Unsubscribe</a>.',
+    // link and refuses a broadcast without one. Deliberately unescaped — it is
+    // a provider token, not interpolated content.
+    `<p style="margin:18px 0 0;font-size:13px;color:#6b705f;direction:${dir};text-align:${align};">`,
+    escapeHtml(t('email.footer.optInNotice', { venue: params.restaurantName })),
+    `<a href="{{{RESEND_UNSUBSCRIBE_URL}}}" style="color:#6b705f;">${escapeHtml(
+      t('email.footer.unsubscribe'),
+    )}</a>.`,
     '</p>',
     '</div></body></html>',
   ].join('');
@@ -67,6 +97,9 @@ export function resendDispatcher(
   config: ResendConfig,
   options: { restaurantName: string; fetcher?: Fetcher },
 ): Dispatcher {
+  // The message carries the language it was approved in; the dispatcher never
+  // re-decides it, so an operator switching their own interface cannot change
+  // the direction of a message a guest has already been promised.
   const fetcher = options.fetcher ?? fetch;
 
   return {
@@ -148,6 +181,7 @@ export function resendDispatcher(
             htmlContent: renderBroadcastHtml({
               body: message.body,
               restaurantName: options.restaurantName,
+              locale: message.locale,
             }),
             senderName: options.restaurantName,
           },

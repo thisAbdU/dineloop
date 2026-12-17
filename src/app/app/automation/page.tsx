@@ -4,18 +4,22 @@ import { db } from '@/server/db/client';
 import { getConfig, providerReadiness } from '@/server/config';
 import { loadPolicy } from '@/server/domain/policy';
 import { EmptyState, Panel, StatusLabel, type StatusTone } from '@/components/ui';
+import { getLocale, getT } from '@/i18n/server';
+import { formatWhenWithYear } from '@/i18n/format';
+import type { MessageKey } from '@/i18n/en';
+import type { Translator } from '@/i18n/translate';
+import type { Locale } from '@/i18n/locale';
 import { RunControls } from './run-controls';
 import { ApprovalControls } from './approval-controls';
 
 export const dynamic = 'force-dynamic';
 
-const WHEN = new Intl.DateTimeFormat('en-GB', {
-  day: 'numeric',
-  month: 'short',
-  year: 'numeric',
-  hour: '2-digit',
-  minute: '2-digit',
-});
+/** Falls back to the raw enum if a new status reaches the UI before a key does. */
+function enumLabel(t: Translator, prefix: string, value: string, fallback: string): string {
+  const key = `${prefix}.${value}` as MessageKey;
+  const label = t(key);
+  return label === key ? fallback : label;
+}
 
 const ACTION_TONE: Record<string, StatusTone> = {
   PENDING_APPROVAL: 'review',
@@ -44,7 +48,7 @@ const OUTCOME_TONE: Record<string, StatusTone> = {
  * the evidence that the policy gates actually ran.
  */
 export default async function AutomationPage() {
-  const restaurant = await getDemoRestaurant();
+  const [restaurant, locale, t] = await Promise.all([getDemoRestaurant(), getLocale(), getT()]);
   const config = getConfig();
 
   const [policy, runs, actions] = await Promise.all([
@@ -97,10 +101,14 @@ export default async function AutomationPage() {
     <>
       <header className="mb-5 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <h1 className="text-xl">Guest follow-ups</h1>
+          <h1 className="text-xl">{t('staff.automation.title')}</h1>
           <p className="mt-1 text-base text-secondary">
-            Automatic mode is {policy.autoMode ? 'on' : 'off'} · cooldown {policy.cooldownDays} days ·
-            at most {policy.maxPromosPerRun} per run, {policy.maxPromosPerDay} per day
+            {t('staff.automation.policyLine', {
+              mode: policy.autoMode ? t('staff.automation.mode.on') : t('staff.automation.mode.off'),
+              cooldown: t.number(policy.cooldownDays),
+              perRun: t.number(policy.maxPromosPerRun),
+              perDay: t.number(policy.maxPromosPerDay),
+            })}
           </p>
         </div>
         <RunControls />
@@ -112,26 +120,32 @@ export default async function AutomationPage() {
       >
         <p className="max-w-[75ch] text-base text-secondary">
           {geminiReady
-            ? 'A Gemini key is configured, so a run calls the live model for each eligible guest.'
-            : 'No Gemini key is configured, so runs use the labelled fixture decider. A fixture decision is never presented as a model decision.'}{' '}
+            ? t('staff.automation.gemini.ready')
+            : t('staff.automation.gemini.fixture')}{' '}
           {config.liveSendingAllowed
-            ? 'Live sending is enabled: an approved reminder may reach the allowlisted test recipient.'
-            : 'Live sending is disabled, so an approved reminder is recorded as simulated and nothing leaves this machine.'}
+            ? t('staff.automation.sending.live')
+            : t('staff.automation.sending.demo')}
         </p>
       </div>
 
       <div className="flex flex-col gap-5">
-        <Panel title={`Needs approval${pending.length > 0 ? ` (${pending.length})` : ''}`}>
+        <Panel
+          title={
+            pending.length > 0
+              ? t('staff.automation.pendingCount', { count: t.number(pending.length) })
+              : t('staff.automation.pending')
+          }
+        >
           {pending.length === 0 ? (
             <EmptyState
-              title="Nothing waiting for approval"
-              description="Run a check to evaluate guests against the current policy."
+              title={t('staff.automation.pending.empty.title')}
+              description={t('staff.automation.pending.empty.description')}
             />
           ) : (
             <ul className="flex flex-col gap-4">
               {pending.map((row) => (
                 <li key={row.id}>
-                  <ActionCard row={row} approvable />
+                  <ActionCard row={row} approvable locale={locale} t={t} />
                 </li>
               ))}
             </ul>
@@ -139,32 +153,37 @@ export default async function AutomationPage() {
         </Panel>
 
         <Panel
-          title="Last run"
+          title={t('staff.automation.lastRun')}
           action={
             latest ? (
               <span className="text-sm text-secondary">
-                {latest.trigger === 'SCHEDULED' ? 'Scheduled' : 'Manual'} ·{' '}
-                {WHEN.format(latest.startedAt)}
+                {enumLabel(t, 'staff.automation.trigger', latest.trigger, latest.trigger)} ·{' '}
+                {formatWhenWithYear(latest.startedAt, locale)}
               </span>
             ) : undefined
           }
         >
           {!latest ? (
             <EmptyState
-              title="No runs yet"
-              description="Press Run check, or start the scheduler with npm run worker."
+              title={t('staff.automation.noRuns.title')}
+              description={t('staff.automation.noRuns.description')}
             />
           ) : (
             <>
               <p className="text-base text-secondary">
-                {latest.candidateCount} evaluated · {latest.actionCount} proposed ·{' '}
-                {latest.skippedCount} skipped · model {latest.modelId ?? 'none (fixture)'} · mode{' '}
-                {latest.mode.toLowerCase()}
-                {latest.error ? ` · error: ${latest.error}` : ''}
+                {t('staff.automation.runSummary', {
+                  candidates: t.number(latest.candidateCount),
+                  actions: t.number(latest.actionCount),
+                  skipped: t.number(latest.skippedCount),
+                  // A model id is a provider identifier, not a word to translate.
+                  model: latest.modelId ?? t('staff.automation.noModel'),
+                  mode: enumLabel(t, 'staff.automation.runMode', latest.mode, latest.mode),
+                })}
+                {latest.error ? t('staff.automation.runError', { error: latest.error }) : ''}
               </p>
 
               {latest.candidates.length === 0 ? (
-                <p className="mt-3 text-base text-secondary">This run evaluated no guests.</p>
+                <p className="mt-3 text-base text-secondary">{t('staff.automation.noCandidates')}</p>
               ) : (
                 <ul className="mt-4 divide-y divide-border border-t border-border">
                   {latest.candidates.map((candidate) => (
@@ -173,29 +192,49 @@ export default async function AutomationPage() {
                         <p className="text-base text-ink">
                           <Link
                             href={`/app/guests/${candidate.guest.id}`}
+                            dir="auto"
                             className="font-medium underline underline-offset-4"
                           >
                             {candidate.guest.name}
                           </Link>
                           <span className="text-secondary">
                             {' '}
-                            — {candidate.actionType.toLowerCase().replace(/_/g, ' ')}
+                            —{' '}
+                            {enumLabel(
+                              t,
+                              'staff.automation.type',
+                              candidate.actionType,
+                              candidate.actionType,
+                            )}
                           </span>
                         </p>
                         <StatusLabel tone={OUTCOME_TONE[candidate.outcome] ?? 'neutral'}>
-                          {candidate.outcome.toLowerCase()} · decided by{' '}
-                          {candidate.decidedBy === 'POLICY'
-                            ? 'policy'
-                            : // "model" only when a model actually ran. With no
-                              // key the fixture decided, and saying otherwise
-                              // would overstate what happened.
-                              (latest.modelId ?? 'the fixture decider')}
+                          {t('staff.automation.decidedBy', {
+                            outcome: enumLabel(
+                              t,
+                              'staff.automation.outcome',
+                              candidate.outcome,
+                              candidate.outcome,
+                            ),
+                            who:
+                              candidate.decidedBy === 'POLICY'
+                                ? t('staff.automation.decidedBy.policy')
+                                : // "model" only when a model actually ran. With
+                                  // no key the fixture decided, and saying
+                                  // otherwise would overstate what happened.
+                                  (latest.modelId ?? t('staff.automation.fixtureDecider')),
+                          })}
                         </StatusLabel>
                       </div>
-                      <p className="mt-0.5 text-sm text-secondary">{candidate.rationale}</p>
-                      <p className="mt-0.5 text-xs text-secondary">
-                        {(JSON.parse(candidate.reasonCodes) as string[]).join(', ')}
+                      {/* Model-written evidence. Rendered as text, in whatever
+                          language it was generated in. */}
+                      <p dir="auto" className="mt-0.5 text-sm text-secondary">
+                        {candidate.rationale}
                       </p>
+                      {/* Reason codes are the audit contract, not prose. */}
+                      <bdi dir="ltr" className="mt-0.5 block text-xs text-secondary">
+                        {(JSON.parse(candidate.reasonCodes) as string[]).join(', ')}
+                      </bdi>
                     </li>
                   ))}
                 </ul>
@@ -204,32 +243,39 @@ export default async function AutomationPage() {
           )}
         </Panel>
 
-        <Panel title="Activity">
+        <Panel title={t('staff.automation.activity')}>
           {actions.length === 0 ? (
-            <EmptyState title="No follow-ups recorded" />
+            <EmptyState title={t('staff.automation.activity.empty')} />
           ) : (
             <ul className="flex flex-col gap-4">
               {actions.map((row) => (
                 <li key={row.id}>
-                  <ActionCard row={row} approvable={false} />
+                  <ActionCard row={row} approvable={false} locale={locale} t={t} />
                 </li>
               ))}
             </ul>
           )}
         </Panel>
 
-        <Panel title="Runs">
+        <Panel title={t('staff.automation.runs')}>
           {runs.length === 0 ? (
-            <EmptyState title="No runs yet" />
+            <EmptyState title={t('staff.automation.noRuns.title')} />
           ) : (
             <ul className="divide-y divide-border">
               {runs.map((run) => (
                 <li key={run.id} className="flex flex-wrap items-baseline justify-between gap-2 py-3">
                   <span className="text-base">
-                    {run.trigger === 'SCHEDULED' ? 'Scheduled' : 'Manual'} · {run.mode.toLowerCase()} ·{' '}
-                    {run.candidateCount} evaluated, {run.actionCount} proposed, {run.skippedCount} skipped
+                    {t('staff.automation.runLine', {
+                      trigger: enumLabel(t, 'staff.automation.trigger', run.trigger, run.trigger),
+                      mode: enumLabel(t, 'staff.automation.runMode', run.mode, run.mode),
+                      candidates: t.number(run.candidateCount),
+                      actions: t.number(run.actionCount),
+                      skipped: t.number(run.skippedCount),
+                    })}
                   </span>
-                  <span className="shrink-0 text-sm text-secondary">{WHEN.format(run.startedAt)}</span>
+                  <span className="shrink-0 text-sm text-secondary">
+                    {formatWhenWithYear(run.startedAt, locale)}
+                  </span>
                 </li>
               ))}
             </ul>
@@ -243,6 +289,8 @@ export default async function AutomationPage() {
 function ActionCard({
   row,
   approvable,
+  locale,
+  t,
 }: {
   row: {
     id: string;
@@ -260,87 +308,118 @@ function ActionCard({
     guest: { id: string; name: string };
   };
   approvable: boolean;
+  locale: Locale;
+  t: Translator;
 }) {
   return (
     <article className="rounded-[var(--radius-panel)] border border-border">
       <header className="flex flex-wrap items-start justify-between gap-3 border-b border-border px-4 py-3">
         <div>
           <p className="text-base font-medium text-ink">
-            {row.type === 'REMIND_REWARD' ? 'Reward reminder' : 'Recovery review'} ·{' '}
-            <Link href={`/app/guests/${row.guest.id}`} className="underline underline-offset-4">
+            {enumLabel(t, 'staff.automation.type', row.type, row.type)} ·{' '}
+            <Link
+              href={`/app/guests/${row.guest.id}`}
+              dir="auto"
+              className="underline underline-offset-4"
+            >
               {row.guest.name}
             </Link>
           </p>
-          <p className="mt-0.5 text-sm text-secondary">{WHEN.format(row.createdAt)}</p>
+          <p className="mt-0.5 text-sm text-secondary">
+            {formatWhenWithYear(row.createdAt, locale)}
+          </p>
         </div>
         <StatusLabel tone={ACTION_TONE[row.status] ?? 'neutral'}>
-          {row.status.toLowerCase().replace(/_/g, ' ')}
+          {enumLabel(t, 'staff.automation.status', row.status, row.status)}
         </StatusLabel>
       </header>
 
       <div className="px-4 py-3">
         {row.type === 'RECOVERY_REVIEW' ? (
-          <p className="text-base text-secondary">
-            An internal task for staff. No promotional email is sent for a recovery review, whatever
-            the automatic setting says.
-          </p>
+          <p className="text-base text-secondary">{t('staff.automation.recoveryNote')}</p>
         ) : row.previewSubject || row.previewBody ? (
           <>
+            {/* The approved message, exactly as stored. dir="auto" so a draft
+                written in the guest's language reads correctly in an operator
+                workspace running the other one. */}
             {row.previewSubject ? (
-              <p className="break-words text-base font-medium text-ink">{row.previewSubject}</p>
+              <p dir="auto" className="break-words text-base font-medium text-ink">
+                {row.previewSubject}
+              </p>
             ) : null}
             {row.previewBody ? (
               // break-words: the body ends with an unsubscribe URL, which is one
               // unbreakable string and pushed the page sideways at 375px.
-              <p className="mt-1 break-words whitespace-pre-line text-base text-secondary">
+              <p
+                dir="auto"
+                className="mt-1 break-words whitespace-pre-line text-base text-secondary"
+              >
                 {row.previewBody}
               </p>
             ) : null}
           </>
         ) : (
-          <p className="text-base text-secondary">No message was drafted for this action.</p>
+          <p className="text-base text-secondary">{t('staff.automation.noDraft')}</p>
         )}
 
         <dl className="mt-3 flex flex-wrap gap-x-6 gap-y-1 border-t border-border pt-3 text-sm text-secondary">
           <div>
-            <dt className="inline font-medium">Recipient: </dt>
-            <dd className="inline">{row.recipientMasked ?? 'not applicable'}</dd>
+            <dt className="inline font-medium">{t('staff.automation.recipient')}</dt>
+            {/* A masked address is still an address: left to right. */}
+            <dd className="inline">
+              {row.recipientMasked ? (
+                <bdi dir="ltr">{row.recipientMasked}</bdi>
+              ) : (
+                t('staff.automation.notApplicable')
+              )}
+            </dd>
           </div>
           <div>
-            <dt className="inline font-medium">Provider receipt: </dt>
-            <dd className="inline">{row.providerCampaignId ?? 'none'}</dd>
+            <dt className="inline font-medium">{t('staff.automation.providerReceipt')}</dt>
+            <dd className="inline">
+              {row.providerCampaignId ? (
+                <bdi dir="ltr">{row.providerCampaignId}</bdi>
+              ) : (
+                t('common.states.none')
+              )}
+            </dd>
           </div>
           {row.approvedBy ? (
             <div>
-              <dt className="inline font-medium">Approved by: </dt>
-              <dd className="inline">{row.approvedBy}</dd>
+              <dt className="inline font-medium">{t('staff.automation.approvedBy')}</dt>
+              <dd className="inline" dir="auto">
+                {row.approvedBy}
+              </dd>
             </div>
           ) : null}
           {row.rejectedBy ? (
             <div>
-              <dt className="inline font-medium">Rejected by: </dt>
-              <dd className="inline">{row.rejectedBy}</dd>
+              <dt className="inline font-medium">{t('staff.automation.rejectedBy')}</dt>
+              <dd className="inline" dir="auto">
+                {row.rejectedBy}
+              </dd>
             </div>
           ) : null}
           {row.failureMessage ? (
             <div>
-              <dt className="inline font-medium">{row.failureCode ?? 'Error'}: </dt>
-              <dd className="inline text-danger">{row.failureMessage}</dd>
+              {/* A provider failure code and its message are diagnostics, not
+                  product copy: reported verbatim rather than translated. */}
+              <dt className="inline font-medium">
+                <bdi dir="ltr">{row.failureCode ?? t('staff.automation.error')}</bdi>:{' '}
+              </dt>
+              <dd className="inline text-danger" dir="ltr">
+                {row.failureMessage}
+              </dd>
             </div>
           ) : null}
         </dl>
 
         {row.status === 'ACCEPTED' && row.providerCampaignId === null ? (
-          <p className="mt-2 text-sm text-warning">
-            Marked accepted but carries no provider receipt, so no send can be evidenced. This is seeded
-            demo data, not a message that left this machine.
-          </p>
+          <p className="mt-2 text-sm text-warning">{t('staff.automation.acceptedNoReceipt')}</p>
         ) : null}
 
         {row.status === 'SIMULATED' ? (
-          <p className="mt-2 text-sm text-secondary">
-            Simulated: recorded for the demo, never sent, and never counted as provider acceptance.
-          </p>
+          <p className="mt-2 text-sm text-secondary">{t('staff.automation.simulatedNote')}</p>
         ) : null}
 
         {approvable && row.status === 'PENDING_APPROVAL' ? <ApprovalControls actionId={row.id} /> : null}

@@ -2,6 +2,7 @@
 
 import { useFormStatus } from 'react-dom';
 import { Button } from '@/components/ui';
+import { useT } from '@/i18n/client';
 import { signOut } from './sign-out-action';
 
 export function SignOutButton() {
@@ -14,10 +15,11 @@ export function SignOutButton() {
 
 function Submit() {
   const { pending } = useFormStatus();
+  const t = useT();
 
   return (
-    <Button type="submit" variant="quiet" className="mt-2 -ml-3 min-h-[36px] px-3" disabled={pending}>
-      {pending ? 'Signing out…' : 'Sign out'}
+    <Button type="submit" variant="quiet" className="mt-2 -ms-3 min-h-[36px] px-3" disabled={pending}>
+      {pending ? t('auth.signingOut') : t('auth.signOut')}
     </Button>
   );
 }

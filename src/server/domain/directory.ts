@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { msg, type Message } from '@/i18n/message';
+import type { MessageKey } from '@/i18n/en';
 import type { PrismaClient } from '@/server/db/client';
 import { db } from '@/server/db/client';
 import type { Clock } from '@/server/clock';
@@ -168,8 +170,10 @@ export interface GuestTimelineEntry {
   id: string;
   at: Date;
   kind: 'VISIT' | 'ORDER' | 'FEEDBACK' | 'REWARD_ISSUED' | 'REWARD_REDEEMED' | 'CONSENT' | 'FOLLOW_UP';
-  title: string;
-  detail: string;
+  /** Keys and parameters; the page words them. A bare string is the guest's
+      or the restaurant's own text, shown as written. */
+  title: Message;
+  detail: Message;
 }
 
 export interface GuestDetail {
@@ -255,35 +259,38 @@ export async function loadGuestDetail(
       },
     },
   });
-  if (!guest) throw notFound('That guest was not found.');
+  if (!guest) throw notFound('errors.guest.notFound');
 
   const timeline: GuestTimelineEntry[] = [
     ...guest.visits.map((row) => ({
       id: `visit-${row.id}`,
       at: row.completedAt,
       kind: 'VISIT' as const,
-      title: 'Visit completed',
-      detail: `Spend recorded: ${(row.spendMinor / 100).toFixed(2)}`,
+      title: msg('staff.timeline.VISIT.title'),
+      // Major units with two places, exactly as before: the figure itself does
+      // not change with the interface language.
+      detail: msg('staff.timeline.VISIT.detail', { amount: (row.spendMinor / 100).toFixed(2) }),
     })),
     ...guest.orders.map((row) => ({
       id: `order-${row.id}`,
       at: row.createdAt,
       kind: 'ORDER' as const,
-      title: `Order ${row.status.toLowerCase()}`,
-      detail: `${row.table.label}`,
+      title: msg(`staff.timeline.ORDER.title.${row.status}` as MessageKey),
+      // The operator's own table label, shown as written.
+      detail: row.table.label,
     })),
     ...guest.feedback.map((row) => ({
       id: `feedback-${row.id}`,
       at: row.createdAt,
       kind: 'FEEDBACK' as const,
-      title: `Rated ${row.rating}/5`,
-      detail: row.comment ?? 'No comment left.',
+      title: msg('staff.timeline.FEEDBACK.title', { rating: row.rating }),
+      detail: row.comment ?? msg('staff.timeline.FEEDBACK.noComment'),
     })),
     ...guest.rewards.map((row) => ({
       id: `reward-issued-${row.id}`,
       at: row.issuedAt,
       kind: 'REWARD_ISSUED' as const,
-      title: 'Welcome reward issued',
+      title: msg('staff.timeline.REWARD_ISSUED.title'),
       detail: row.terms,
     })),
     ...guest.rewards
@@ -292,22 +299,31 @@ export async function loadGuestDetail(
         id: `reward-redeemed-${row.id}`,
         at: row.redeemedAt!,
         kind: 'REWARD_REDEEMED' as const,
-        title: 'Reward redeemed',
+        title: msg('staff.timeline.REWARD_REDEEMED.title'),
         detail: row.terms,
       })),
     ...guest.consentEvents.map((row) => ({
       id: `consent-${row.id}`,
       at: row.createdAt,
       kind: 'CONSENT' as const,
-      title: row.allowed ? 'Opted in to email' : 'Opted out of email',
-      detail: `Source: ${row.source.toLowerCase().replace(/_/g, ' ')}`,
+      title: msg(row.allowed ? 'staff.timeline.CONSENT_IN.title' : 'staff.timeline.CONSENT_OUT.title'),
+      // Nested: the source is a translated noun inside a translated sentence.
+      detail: msg('staff.timeline.CONSENT.detail', {
+        source: msg(`staff.consentSource.${row.source}` as MessageKey),
+      }),
     })),
     ...guest.actions.map((row) => ({
       id: `action-${row.id}`,
       at: row.createdAt,
       kind: 'FOLLOW_UP' as const,
-      title: row.type === 'REMIND_REWARD' ? 'Reward reminder' : 'Recovery review',
-      detail: `Status: ${row.status.toLowerCase().replace(/_/g, ' ')}`,
+      title: msg(
+        row.type === 'REMIND_REWARD'
+          ? 'staff.automation.type.REMIND_REWARD'
+          : 'staff.automation.type.RECOVERY_REVIEW',
+      ),
+      detail: msg('staff.timeline.ACTION.detail', {
+        status: msg(`staff.automation.status.${row.status}` as MessageKey),
+      }),
     })),
   ].sort((a, b) => b.at.getTime() - a.at.getTime());
 

@@ -73,7 +73,7 @@ export async function settleAction(
       failureMessage: params.failureMessage ?? null,
     },
   });
-  if (settled.count !== 1) throw conflict('That action is no longer awaiting a provider result.');
+  if (settled.count !== 1) throw conflict('errors.action.notAwaitingResult');
 }
 
 export async function transitionAction(
@@ -81,7 +81,7 @@ export async function transitionAction(
   { prisma = db(), clock = systemClock }: { prisma?: PrismaClient; clock?: Clock } = {},
 ): Promise<void> {
   if (!canTransition(params.from, params.to)) {
-    throw conflict(`An action cannot move from ${params.from} to ${params.to}.`);
+    throw conflict('errors.action.badTransition', { params: { from: params.from, to: params.to } });
   }
 
   const now = clock.now();
@@ -96,7 +96,7 @@ export async function transitionAction(
     where: { id: params.actionId, status: params.from },
     data: { status: params.to, ...extra },
   });
-  if (moved.count !== 1) throw conflict('That action has already been handled.');
+  if (moved.count !== 1) throw conflict('errors.action.alreadyHandled');
 }
 
 /**

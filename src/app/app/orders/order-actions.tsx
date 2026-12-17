@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui';
+import { useT } from '@/i18n/client';
 
 /**
  * Completion, cancellation and redemption.
@@ -27,6 +28,7 @@ export function OrderActions({
   const [result, setResult] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  const t = useT();
 
   async function post(url: string, body: unknown, onOk: (data: Record<string, unknown>) => string) {
     setBusy(true);
@@ -42,7 +44,7 @@ export function OrderActions({
 
       if (!response.ok) {
         const message = (data?.error as { message?: string } | undefined)?.message;
-        setError(message ?? 'That did not work. Please try again.');
+        setError(message ?? t('common.errors.generic'));
         return false;
       }
 
@@ -50,7 +52,7 @@ export function OrderActions({
       router.refresh();
       return true;
     } catch {
-      setError('Could not reach the server. Check your connection and try again.');
+      setError(t('common.errors.network'));
       return false;
     } finally {
       setBusy(false);
@@ -60,7 +62,7 @@ export function OrderActions({
   async function onRedeem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const code = String(new FormData(event.currentTarget).get('code') ?? '');
-    await post('/api/staff/rewards/redeem', { orderId, code }, () => 'Reward redeemed against this order.');
+    await post('/api/staff/rewards/redeem', { orderId, code }, () => t('staff.orders.redeemed'));
   }
 
   return (
@@ -69,35 +71,39 @@ export function OrderActions({
         <div className="flex flex-wrap items-center gap-2">
           {confirming ? (
             <>
-              <p className="w-full text-base text-ink">Complete this order and record the visit?</p>
+              <p className="w-full text-base text-ink">{t('staff.orders.confirmComplete')}</p>
               <Button
                 variant="primary"
                 disabled={busy}
                 onClick={() =>
                   post('/api/staff/orders', { orderId, action: 'complete' }, (data) =>
                     data.visitRecorded
-                      ? 'Completed. Visit recorded for this guest.'
-                      : 'Completed. No visit recorded — this was an anonymous order.',
+                      ? t('staff.orders.completed.visit')
+                      : t('staff.orders.completed.anonymous'),
                   ).then((ok) => ok && setConfirming(false))
                 }
               >
-                {busy ? 'Completing…' : 'Yes, complete'}
+                {busy ? t('staff.orders.completing') : t('staff.orders.completeNow')}
               </Button>
               <Button disabled={busy} onClick={() => setConfirming(false)}>
-                Back
+                {t('common.actions.back')}
               </Button>
             </>
           ) : (
             <>
               <Button variant="primary" disabled={busy} onClick={() => setConfirming(true)}>
-                Complete order
+                {t('staff.orders.complete')}
               </Button>
               <Button
                 variant="danger"
                 disabled={busy}
-                onClick={() => post('/api/staff/orders', { orderId, action: 'cancel' }, () => 'Order cancelled.')}
+                onClick={() =>
+                  post('/api/staff/orders', { orderId, action: 'cancel' }, () =>
+                    t('staff.orders.cancelled'),
+                  )
+                }
               >
-                Cancel order
+                {t('staff.orders.cancel')}
               </Button>
             </>
           )}
@@ -107,35 +113,38 @@ export function OrderActions({
       {status === 'COMPLETED' ? (
         redeemedRewardLast4 ? (
           <p className="text-base text-secondary">
-            Reward ending {redeemedRewardLast4} was redeemed against this order.
+            {t('staff.orders.redeemedAlready', { last4: redeemedRewardLast4 })}
           </p>
         ) : hasGuest ? (
           <form onSubmit={onRedeem} className="flex flex-wrap items-end gap-2">
             <div className="flex flex-col gap-1.5">
               <label htmlFor={`code-${orderId}`} className="text-sm font-medium text-ink">
-                Redeem a reward
+                {t('staff.orders.redeemLabel')}
               </label>
               <input
                 id={`code-${orderId}`}
                 name="code"
                 required
                 maxLength={32}
-                placeholder="Code from the guest"
+                placeholder={t('staff.orders.redeemPlaceholder')}
+                // An exact code: typed and shown left to right in either
+                // interface, and never digit-normalised.
+                dir="ltr"
                 className="min-h-[44px] rounded-[var(--radius-control)] border border-border bg-surface px-3 font-mono text-base uppercase text-ink"
               />
             </div>
             <Button type="submit" disabled={busy}>
-              {busy ? 'Checking…' : 'Redeem'}
+              {busy ? t('staff.orders.checking') : t('staff.orders.redeem')}
             </Button>
           </form>
         ) : (
-          <p className="text-base text-secondary">
-            Anonymous order — a reward can only be redeemed for a known guest.
-          </p>
+          <p className="text-base text-secondary">{t('staff.orders.anonymousNoRedeem')}</p>
         )
       ) : null}
 
-      {status === 'CANCELLED' ? <p className="text-base text-secondary">This order was cancelled.</p> : null}
+      {status === 'CANCELLED' ? (
+        <p className="text-base text-secondary">{t('staff.orders.wasCancelled')}</p>
+      ) : null}
 
       <p aria-live="polite" className="mt-2 text-base text-success empty:mt-0">
         {result}

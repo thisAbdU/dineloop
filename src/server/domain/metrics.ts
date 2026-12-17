@@ -2,6 +2,7 @@ import type { PrismaClient } from '@/server/db/client';
 import { db } from '@/server/db/client';
 import type { Clock } from '@/server/clock';
 import { systemClock } from '@/server/clock';
+import { msg, type Message } from '@/i18n/message';
 import { addDays, businessDate, businessDayRange } from './dates';
 
 /**
@@ -102,8 +103,9 @@ export async function loadOverviewMetrics(
 export interface AttentionItem {
   kind: 'OPEN_CASE' | 'OPEN_ORDER' | 'PENDING_APPROVAL';
   id: string;
-  title: string;
-  detail: string;
+  /** Worded by the page, not here: this function has no locale. */
+  title: Message;
+  detail: Message;
   at: Date;
   href: string;
 }
@@ -124,7 +126,10 @@ export async function loadNeedsAttention(
       select: {
         id: true,
         createdAt: true,
-        summary: true,
+        // The rating, not the stored English summary line. The column stays as
+        // the audit record of what was written when the case opened; the queue
+        // renders the same fact in the reader's language.
+        feedback: { select: { rating: true } },
         guest: { select: { id: true, name: true } },
       },
     }),
@@ -146,24 +151,28 @@ export async function loadNeedsAttention(
     ...cases.map((row) => ({
       kind: 'OPEN_CASE' as const,
       id: row.id,
-      title: `${row.guest.name} needs a reply`,
-      detail: row.summary,
+      title: msg('staff.attention.OPEN_CASE.title', { name: row.guest.name }),
+      detail: msg('staff.feedback.caseSummary', { rating: row.feedback.rating }),
       at: row.createdAt,
       href: '/app/feedback',
     })),
     ...openOrders.map((row) => ({
       kind: 'OPEN_ORDER' as const,
       id: row.id,
-      title: `${row.table.label} is waiting`,
-      detail: 'Order sent by the table and not yet completed.',
+      title: msg('staff.attention.OPEN_ORDER.title', { table: row.table.label }),
+      detail: msg('staff.attention.OPEN_ORDER.detail'),
       at: row.createdAt,
       href: '/app/orders',
     })),
     ...pending.map((row) => ({
       kind: 'PENDING_APPROVAL' as const,
       id: row.id,
-      title: `Follow-up for ${row.guest.name} needs approval`,
-      detail: row.type === 'REMIND_REWARD' ? 'Reward reminder' : 'Recovery review',
+      title: msg('staff.attention.PENDING_APPROVAL.title', { name: row.guest.name }),
+      detail: msg(
+        row.type === 'REMIND_REWARD'
+          ? 'staff.automation.type.REMIND_REWARD'
+          : 'staff.automation.type.RECOVERY_REVIEW',
+      ),
       at: row.createdAt,
       href: '/app/automation',
     })),
@@ -178,7 +187,7 @@ export interface ActivityItem {
   at: Date;
   guestName: string | null;
   guestId: string | null;
-  description: string;
+  description: Message;
 }
 
 /** Recent guest activity: visits, feedback and redemptions as they happened. */
@@ -213,21 +222,21 @@ export async function loadRecentActivity(
       at: row.completedAt,
       guestId: row.guest.id,
       guestName: row.guest.name,
-      description: 'Completed a visit',
+      description: msg('staff.activity.VISIT'),
     })),
     ...feedback.map((row) => ({
       id: `feedback-${row.id}`,
       at: row.createdAt,
       guestId: row.guest?.id ?? null,
       guestName: row.guest?.name ?? null,
-      description: `Left feedback — ${row.rating}/5`,
+      description: msg('staff.activity.FEEDBACK', { rating: row.rating }),
     })),
     ...redemptions.map((row) => ({
       id: `reward-${row.id}`,
       at: row.redeemedAt!,
       guestId: row.guest.id,
       guestName: row.guest.name,
-      description: 'Redeemed their reward',
+      description: msg('staff.activity.REDEMPTION'),
     })),
   ];
 

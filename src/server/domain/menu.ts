@@ -124,7 +124,7 @@ export async function loadAssistantGrounding(
 /** Throws NOT_FOUND rather than returning null, for route handlers. */
 export async function requireTableBySlug(slug: string, deps?: { prisma?: PrismaClient }): Promise<PublicTable> {
   const table = await findTableBySlug(slug, deps);
-  if (!table) throw notFound('That table was not found.');
+  if (!table) throw notFound('errors.table.notFound');
   return table;
 }
 
@@ -185,13 +185,13 @@ export async function updateMenuItem(
     where: { id: params.menuItemId, restaurantId: params.restaurantId },
     select: { id: true },
   });
-  if (!existing) throw notFound('That menu item was not found.');
+  if (!existing) throw notFound('errors.menu.itemNotFound');
 
   await prisma.menuItem.update({ where: { id: existing.id }, data: { ...params.input } });
 
   const updated = (await loadStaffMenu(params.restaurantId, { prisma })).find(
     (item) => item.id === existing.id,
   );
-  if (!updated) throw notFound('That menu item was not found.');
+  if (!updated) throw notFound('errors.menu.itemNotFound');
   return updated;
 }

@@ -3,6 +3,8 @@
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui';
+import { useT } from '@/i18n/client';
+import type { MessageKey } from '@/i18n/en';
 
 type Policy = {
   autoMode: boolean;
@@ -15,13 +17,15 @@ type Policy = {
   offerTerms: string;
 };
 
+// The field name is the API contract and the dictionary key suffix at once:
+// the range is policy, the label is copy, and neither is duplicated.
 const NUMBER_FIELDS = [
-  { name: 'rewardExpirationDays', label: 'Reward valid for (days)', min: 1, max: 90 },
-  { name: 'reminderWindowDays', label: 'Remind within (days of expiry)', min: 1, max: 30 },
-  { name: 'cooldownDays', label: 'Cooldown between contacts (days)', min: 1, max: 90 },
-  { name: 'maxPromosPerGuest30Days', label: 'Max contacts per guest / 30 days', min: 1, max: 10 },
-  { name: 'maxPromosPerRun', label: 'Max follow-ups per run', min: 1, max: 50 },
-  { name: 'maxPromosPerDay', label: 'Max follow-ups per day', min: 1, max: 200 },
+  { name: 'rewardExpirationDays', min: 1, max: 90 },
+  { name: 'reminderWindowDays', min: 1, max: 30 },
+  { name: 'cooldownDays', min: 1, max: 90 },
+  { name: 'maxPromosPerGuest30Days', min: 1, max: 10 },
+  { name: 'maxPromosPerRun', min: 1, max: 50 },
+  { name: 'maxPromosPerDay', min: 1, max: 200 },
 ] as const;
 
 /**
@@ -35,6 +39,7 @@ export function PolicyForm({ policy }: { policy: Policy }) {
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const t = useT();
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -68,19 +73,24 @@ export function PolicyForm({ policy }: { policy: Policy }) {
 
       if (!response.ok) {
         setFieldErrors(body?.error?.details?.fields ?? {});
-        setError(body?.error?.message ?? 'Could not save the policy.');
+        setError(body?.error?.message ?? t('staff.settings.policy.saveError'));
         return;
       }
 
       const changes = body?.changes ?? [];
       setMessage(
         changes.length === 0
-          ? 'Nothing changed.'
-          : `Saved: ${changes.map((change) => `${change.field} ${change.from} → ${change.to}`).join(', ')}`,
+          ? t('staff.settings.policy.nothingChanged')
+          : t('staff.settings.policy.saved', {
+              // Field names and values are the audit record, not copy.
+              changes: changes
+                .map((change) => `${change.field} ${change.from} → ${change.to}`)
+                .join(', '),
+            }),
       );
       router.refresh();
     } catch {
-      setError('Could not reach the server. Check your connection and try again.');
+      setError(t('common.errors.network'));
     } finally {
       setBusy(false);
     }
@@ -96,9 +106,9 @@ export function PolicyForm({ policy }: { policy: Policy }) {
           className="mt-1 size-5 shrink-0 accent-[var(--color-accent)]"
         />
         <span>
-          Send approved reward reminders without asking
+          {t('staff.settings.policy.autoMode')}
           <span className="block text-sm text-secondary">
-            Off by default. Recovery cases always stay review-only, whatever this is set to.
+            {t('staff.settings.policy.autoModeHint')}
           </span>
         </span>
       </label>
@@ -107,7 +117,7 @@ export function PolicyForm({ policy }: { policy: Policy }) {
         {NUMBER_FIELDS.map((field) => (
           <div key={field.name} className="flex flex-col gap-1.5">
             <label htmlFor={field.name} className="text-sm font-medium text-ink">
-              {field.label}
+              {t(`staff.settings.policy.${field.name}` as MessageKey)}
             </label>
             <input
               id={field.name}
@@ -118,6 +128,8 @@ export function PolicyForm({ policy }: { policy: Policy }) {
               required
               defaultValue={policy[field.name]}
               aria-invalid={fieldErrors[field.name] ? true : undefined}
+              // A number the server parses strictly: canonical digits only.
+              dir="ltr"
               className="min-h-[44px] rounded-[var(--radius-control)] border border-border bg-surface px-3 text-base tabular-nums text-ink"
             />
             {fieldErrors[field.name] ? (
@@ -131,11 +143,10 @@ export function PolicyForm({ policy }: { policy: Policy }) {
 
       <div className="mt-4 flex flex-col gap-1.5">
         <label htmlFor="offerTerms" className="text-sm font-medium text-ink">
-          Approved offer wording
+          {t('staff.settings.policy.offerTerms')}
         </label>
         <p id="offerTerms-hint" className="text-sm text-secondary">
-          This exact text is what a guest sees and what any follow-up may promise. Nothing else may offer
-          a discount.
+          {t('staff.settings.policy.offerTermsHint')}
         </p>
         <textarea
           id="offerTerms"
@@ -146,6 +157,9 @@ export function PolicyForm({ policy }: { policy: Policy }) {
           maxLength={300}
           defaultValue={policy.offerTerms}
           aria-describedby="offerTerms-hint"
+          // The operator writes this in the language their guests read, which
+          // need not be the language of the workspace around it.
+          dir="auto"
           className="rounded-[var(--radius-control)] border border-border bg-surface px-3 py-2 text-base text-ink"
         />
         {fieldErrors.offerTerms ? (
@@ -157,7 +171,7 @@ export function PolicyForm({ policy }: { policy: Policy }) {
 
       <div className="mt-5 flex flex-wrap items-center gap-3">
         <Button type="submit" variant="primary" disabled={busy}>
-          {busy ? 'Saving…' : 'Save policy'}
+          {busy ? t('common.actions.saving') : t('staff.settings.policy.save')}
         </Button>
         <p aria-live="polite" className="text-base text-secondary">
           {message}

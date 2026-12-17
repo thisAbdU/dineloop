@@ -3,6 +3,7 @@
 import { useRouter } from 'next/navigation';
 import { useState, type FormEvent } from 'react';
 import { Button } from '@/components/ui';
+import { useT } from '@/i18n/client';
 
 /**
  * A manager records how a complaint was handled. There is no automated reply
@@ -12,6 +13,7 @@ export function ResolveCase({ caseId }: { caseId: string }) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const t = useT();
 
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -28,13 +30,13 @@ export function ResolveCase({ caseId }: { caseId: string }) {
 
       if (!response.ok) {
         const body = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
-        setError(body?.error?.message ?? 'Could not resolve that case. Please try again.');
+        setError(body?.error?.message ?? t('staff.feedback.resolveError'));
         return;
       }
 
       router.refresh();
     } catch {
-      setError('Could not reach the server. Check your connection and try again.');
+      setError(t('common.errors.network'));
     } finally {
       setBusy(false);
     }
@@ -43,7 +45,7 @@ export function ResolveCase({ caseId }: { caseId: string }) {
   return (
     <form onSubmit={onSubmit} className="flex flex-col gap-2">
       <label htmlFor={`note-${caseId}`} className="text-sm font-medium text-ink">
-        How was this handled?
+        {t('staff.feedback.handledLabel')}
       </label>
       <textarea
         id={`note-${caseId}`}
@@ -52,11 +54,12 @@ export function ResolveCase({ caseId }: { caseId: string }) {
         minLength={3}
         maxLength={400}
         rows={2}
+        dir="auto"
         className="rounded-[var(--radius-control)] border border-border bg-surface px-3 py-2 text-base text-ink"
       />
       <div>
         <Button type="submit" disabled={busy}>
-          {busy ? 'Saving…' : 'Mark resolved'}
+          {busy ? t('common.actions.saving') : t('staff.feedback.markResolved')}
         </Button>
       </div>
       {error ? (

@@ -46,7 +46,7 @@ export function assertSameOrigin(request: Request): void {
   const expected = allowedOrigins(request);
 
   if (origin) {
-    if (!expected.has(origin)) throw forbidden('Request origin is not allowed.');
+    if (!expected.has(origin)) throw forbidden('errors.http.origin');
     return;
   }
 
@@ -56,11 +56,11 @@ export function assertSameOrigin(request: Request): void {
   const referer = request.headers.get('referer');
   if (referer) {
     try {
-      if (!expected.has(new URL(referer).origin)) throw forbidden('Request origin is not allowed.');
+      if (!expected.has(new URL(referer).origin)) throw forbidden('errors.http.origin');
       return;
     } catch (error) {
       if (error instanceof AppError) throw error;
-      throw forbidden('Request origin is not allowed.');
+      throw forbidden('errors.http.origin');
     }
   }
 
@@ -69,7 +69,7 @@ export function assertSameOrigin(request: Request): void {
   const host = request.headers.get('x-forwarded-host') ?? request.headers.get('host');
   if (host) {
     const hosts = new Set([...expected].map((entry) => new URL(entry).host));
-    if (!hosts.has(host)) throw forbidden('Request origin is not allowed.');
+    if (!hosts.has(host)) throw forbidden('errors.http.origin');
   }
 }
 
@@ -84,19 +84,19 @@ export async function readJson<T extends z.ZodType>(
 ): Promise<z.infer<T>> {
   const declared = request.headers.get('content-length');
   if (declared && Number(declared) > maxBytes) {
-    throw new AppError('PAYLOAD_TOO_LARGE', 'Request body is too large.');
+    throw new AppError('PAYLOAD_TOO_LARGE', 'errors.http.tooLarge');
   }
 
   const raw = await request.text();
   if (Buffer.byteLength(raw, 'utf8') > maxBytes) {
-    throw new AppError('PAYLOAD_TOO_LARGE', 'Request body is too large.');
+    throw new AppError('PAYLOAD_TOO_LARGE', 'errors.http.tooLarge');
   }
 
   let parsedJson: unknown;
   try {
     parsedJson = raw.length === 0 ? {} : JSON.parse(raw);
   } catch {
-    throw badRequest('Request body must be valid JSON.');
+    throw badRequest('errors.http.json');
   }
 
   const result = schema.safeParse(parsedJson);
@@ -107,7 +107,7 @@ export async function readJson<T extends z.ZodType>(
       const key = issue.path.join('.') || '_';
       fields[key] ??= issue.message;
     }
-    throw new AppError('UNPROCESSABLE', 'Please check the highlighted fields.', { fields });
+    throw new AppError('UNPROCESSABLE', 'errors.http.invalidFields', { details: { fields } });
   }
   return result.data;
 }

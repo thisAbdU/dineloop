@@ -619,6 +619,7 @@ describe('dispatch and approval', () => {
       snapshot: candidate.snapshot,
       offerTerms: TEST_TERMS,
       restaurantName: 'Test Casa',
+      locale: candidate.locale,
     });
 
     const run = await prisma.agentRun.create({

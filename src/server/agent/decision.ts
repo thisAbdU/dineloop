@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { DEFAULT_LOCALE, LOCALE_NAMES, type Locale } from '@/i18n/locale';
+import { getTranslator } from '@/i18n/translate';
 import {
   decisionActionSchema,
   reasonCodeSchema,
@@ -77,6 +79,12 @@ export interface DecisionRequest {
   /** The only offer wording that may be referenced. Server-owned. */
   offerTerms: string;
   restaurantName: string;
+  /**
+   * The language to draft in: the recipient's stored preference, never the
+   * operator's interface language. A validated locale, so nothing a guest or
+   * a model supplies can reach the prompt as free text.
+   */
+  locale: Locale;
 }
 
 export interface DecisionProvider {
@@ -121,6 +129,31 @@ six to ten words is right.
 
 subject and body should be natural and restrained, and must not invent an offer: the
 application appends the verified offer details, the guest's name and the contact controls.`;
+
+/**
+ * Appended to the system prompt, naming the language to write in.
+ *
+ * Only the human-readable subject and body change language. Enum values,
+ * reason codes, JSON keys and the schema are the contract and stay exactly as
+ * specified — a translated reason code would break the audit trail.
+ */
+export function languageInstruction(locale: Locale): string {
+  if (locale === DEFAULT_LOCALE) return '';
+  const guidance =
+    locale === 'ar'
+      ? `Write subject and body in contemporary Modern Standard Arabic — natural hospitality language a
+restaurant would actually use, not English phrasing rendered in Arabic words, and not a dialect.
+Use Arabic punctuation. Keep the restaurant's name as written. The character limits are counted in
+characters, and Arabic is not more compact than English, so stay well inside them.`
+      : `Write subject and body in ${LOCALE_NAMES[locale]}.`;
+
+  return `
+
+${guidance}
+
+action, reasonCodes and every JSON key stay exactly as specified in English. rationale stays in
+English: it is an operator-facing audit note, not guest copy.`;
+}
 
 /**
  * Validates a decision against what the policy engine already permitted.
@@ -191,22 +224,32 @@ export function renderReminder(params: {
   offerTerms: string;
   expiresOn: string;
   unsubscribeUrl: string;
+  /** The recipient's language. Defaults so existing callers are unchanged. */
+  locale?: Locale;
 }): { subject: string; body: string } {
   const { decision, guestName, restaurantName, offerTerms, expiresOn, unsubscribeUrl } = params;
+  const t = getTranslator(params.locale ?? DEFAULT_LOCALE);
 
+  // The wrapper is ours and is translated. The offer terms are the operator's
+  // approved wording and the expiry is a server-computed date: both are
+  // inserted verbatim, never reworded. The URL sits on its own line so no
+  // bidirectional reordering can touch it.
   const body = [
-    `Hello ${guestName},`,
+    t('email.reminder.greeting', { name: guestName }),
     '',
     decision.body ?? '',
     '',
-    `Your offer: ${offerTerms}`,
-    `It expires on ${expiresOn}.`,
+    t('email.reminder.offer', { terms: offerTerms }),
+    t('email.reminder.expiry', { date: expiresOn }),
     '',
-    `— ${restaurantName}`,
-    `To stop these emails: ${unsubscribeUrl}`,
+    t('email.reminder.signature', { venue: restaurantName }),
+    t('email.reminder.unsubscribe', { url: unsubscribeUrl }),
   ].join('\n');
 
-  return { subject: decision.subject ?? `A reminder from ${restaurantName}`, body };
+  return {
+    subject: decision.subject ?? t('email.reminder.defaultSubject', { venue: restaurantName }),
+    body,
+  };
 }
 
 /**

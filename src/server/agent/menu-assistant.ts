@@ -1,4 +1,6 @@
 import { z } from 'zod';
+import { DEFAULT_LOCALE, type Locale } from '@/i18n/locale';
+import { getTranslator } from '@/i18n/translate';
 import type { PrismaClient } from '@/server/db/client';
 import { loadAssistantGrounding, type PublicMenuItem } from '@/server/domain/menu';
 
@@ -17,7 +19,7 @@ export const MAX_ANSWER_LENGTH = 400;
 export const MAX_SUGGESTIONS = 3;
 
 export const menuQuestionSchema = z.object({
-  question: z.string().trim().min(3, 'Please type a question.').max(MAX_QUESTION_LENGTH),
+  question: z.string().trim().min(3, 'errors.validation.question').max(MAX_QUESTION_LENGTH),
 });
 
 /** What a provider is allowed to return. Anything else is rejected, not repaired. */
@@ -32,7 +34,12 @@ export type AssistantProposal = z.infer<typeof assistantProposalSchema>;
 export interface MenuAssistantProvider {
   /** Shown to the guest verbatim, so a fixture can never be mistaken for a model. */
   readonly label: string;
-  propose(request: { question: string; items: PublicMenuItem[] }): Promise<AssistantProposal>;
+  propose(request: {
+    question: string;
+    items: PublicMenuItem[];
+    /** The diner's selected language. Never the operator's. */
+    locale?: Locale;
+  }): Promise<AssistantProposal>;
 }
 
 export interface AssistantAnswer {
@@ -67,11 +74,14 @@ const RESTRICTION = new RegExp(
 /** No link, address or phone number may reach a guest from generated text. */
 const CONTACT_PATTERN = /(https?:\/\/|www\.|\b[\w.+-]+@[\w-]+\.[\w.]+\b|\+?\d[\d\s().-]{7,}\d)/i;
 
-const STAFF_ANSWER =
-  'A member of staff needs to answer that one. Please ask your server about allergens and how dishes are prepared — the kitchen confirms this in person, and we will not guess.';
-
-const UNAVAILABLE_ANSWER =
-  'Sorry — the menu assistant could not answer that. Please ask a member of staff, who can tell you more about any dish.';
+/**
+ * The two answers no model is ever in the path of.
+ *
+ * Both are dictionary messages rather than generated text, so the safety
+ * refusal reads identically in every language and cannot drift with a model.
+ */
+const staffAnswer = (locale: Locale) => getTranslator(locale)('assistant.staffAnswer');
+const unavailableAnswer = (locale: Locale) => getTranslator(locale)('assistant.unavailable');
 
 export function isSafetyQuestion(question: string): boolean {
   return EXPLICIT_SAFETY.test(question) || FREE_FROM.test(question) || RESTRICTION.test(question);
@@ -86,25 +96,38 @@ export function isSafetyQuestion(question: string): boolean {
  * guest sees by returning something unexpected.
  */
 export async function askMenuAssistant(
-  params: { restaurantId: string; question: string },
+  params: { restaurantId: string; question: string; locale?: Locale },
   deps: { provider: MenuAssistantProvider; prisma?: PrismaClient },
 ): Promise<AssistantAnswer> {
   const { provider } = deps;
+  const locale = params.locale ?? DEFAULT_LOCALE;
   const items = await loadAssistantGrounding(params.restaurantId, { prisma: deps.prisma });
 
   if (isSafetyQuestion(params.question)) {
-    return { answer: STAFF_ANSWER, items: [], needsStaff: true, providerLabel: provider.label };
+    return { answer: staffAnswer(locale), items: [], needsStaff: true, providerLabel: provider.label };
   }
 
   let proposal: AssistantProposal;
   try {
-    proposal = assistantProposalSchema.parse(await provider.propose({ question: params.question, items }));
+    proposal = assistantProposalSchema.parse(
+      await provider.propose({ question: params.question, items, locale }),
+    );
   } catch {
-    return { answer: UNAVAILABLE_ANSWER, items: [], needsStaff: true, providerLabel: provider.label };
+    return {
+      answer: unavailableAnswer(locale),
+      items: [],
+      needsStaff: true,
+      providerLabel: provider.label,
+    };
   }
 
   if (CONTACT_PATTERN.test(proposal.answer)) {
-    return { answer: UNAVAILABLE_ANSWER, items: [], needsStaff: true, providerLabel: provider.label };
+    return {
+      answer: unavailableAnswer(locale),
+      items: [],
+      needsStaff: true,
+      providerLabel: provider.label,
+    };
   }
 
   // An id outside the grounding set means the provider invented something.
@@ -113,7 +136,14 @@ export async function askMenuAssistant(
   const resolved: PublicMenuItem[] = [];
   for (const id of proposal.itemIds) {
     const item = byId.get(id);
-    if (!item) return { answer: UNAVAILABLE_ANSWER, items: [], needsStaff: true, providerLabel: provider.label };
+    if (!item) {
+      return {
+        answer: unavailableAnswer(locale),
+        items: [],
+        needsStaff: true,
+        providerLabel: provider.label,
+      };
+    }
     if (!resolved.some((existing) => existing.id === item.id)) resolved.push(item);
   }
 
@@ -146,7 +176,8 @@ function tokenize(text: string): string[] {
 export const fixtureMenuAssistant: MenuAssistantProvider = {
   label: 'Fixture (no model) — local menu matching',
 
-  async propose({ question, items }) {
+  async propose({ question, items, locale }) {
+    const t = getTranslator(locale ?? DEFAULT_LOCALE);
     const words = tokenize(question);
 
     const scored = items
@@ -165,21 +196,24 @@ export const fixtureMenuAssistant: MenuAssistantProvider = {
       .slice(0, MAX_SUGGESTIONS);
 
     if (scored.length === 0) {
-      return {
-        answer:
-          'Nothing on today’s menu matches that closely. Ask a member of staff and they can point you to something.',
-        itemIds: [],
-        needsStaff: true,
-      };
+      return { answer: t('assistant.fixture.noMatch'), itemIds: [], needsStaff: true };
     }
 
+    // Dish names stay exactly as the kitchen wrote them — the list separator
+    // is the only part that changes with the language.
     const names = scored.map((entry) => entry.item.name);
-    const list = names.length === 1 ? names[0]! : `${names.slice(0, -1).join(', ')} and ${names.at(-1)!}`;
 
     return {
-      answer: `From today’s menu, ${list} ${names.length === 1 ? 'looks' : 'look'} closest to what you asked about. Tap one to add it, or ask staff for more detail.`,
+      answer: t.plural('assistant.fixture.match', names.length, {
+        items: listFormat(t.locale, names),
+      }),
       itemIds: scored.map((entry) => entry.item.id),
       needsStaff: false,
     };
   },
 };
+
+/** "a, b and c" / "أ وب وج", from Intl rather than a hand-built conjunction. */
+function listFormat(locale: Locale, names: string[]): string {
+  return new Intl.ListFormat(locale, { style: 'long', type: 'conjunction' }).format(names);
+}

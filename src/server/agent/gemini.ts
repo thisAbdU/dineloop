@@ -1,10 +1,12 @@
 import { GoogleGenAI } from '@google/genai';
 import { getConfig } from '@/server/config';
 import { assertSnapshotIsSanitised } from './candidates';
+import { DEFAULT_LOCALE, LOCALE_NAMES, type Locale } from '@/i18n/locale';
 import {
   DECISION_RESPONSE_SCHEMA,
   DECISION_SYSTEM_PROMPT,
   decisionSchema,
+  languageInstruction,
   type Decision,
   type DecisionProvider,
   type DecisionRequest,
@@ -199,7 +201,9 @@ export function geminiDecisionProvider(
       const raw = await generateJson({
         apiKey,
         model,
-        systemInstruction: DECISION_SYSTEM_PROMPT,
+        // The language is appended to the server-owned instruction, never
+        // taken from the untrusted payload below.
+        systemInstruction: DECISION_SYSTEM_PROMPT + languageInstruction(request.locale),
         payload: {
           restaurant: request.restaurantName,
           approvedOfferTerms: request.offerTerms,
@@ -224,6 +228,30 @@ export function geminiDecisionProvider(
       return parsed.data;
     },
   };
+}
+
+/**
+ * Language guidance for the menu assistant.
+ *
+ * The diner's own selected language, which has nothing to do with whatever
+ * language the operator's workspace happens to be in. A diner who asks in the
+ * other language is answered in the language they asked in — that is their
+ * explicit request, and it beats the stored preference.
+ */
+function assistantLanguageInstruction(locale: Locale): string {
+  if (locale === DEFAULT_LOCALE) {
+    return '\n\nAnswer in English, unless the question is clearly written in another language, in which case answer in that language.';
+  }
+  const guidance =
+    locale === 'ar'
+      ? `Answer in contemporary Modern Standard Arabic: warm, short, the way a restaurant would speak to a
+guest. Not English phrasing in Arabic words. Use Arabic punctuation. Leave dish names exactly as they
+appear in the supplied menu data — do not translate them.`
+      : `Answer in ${LOCALE_NAMES[locale]}. Leave dish names exactly as supplied.`;
+
+  return `\n\n${guidance}
+If the question is clearly written in a different language, answer in that language instead.
+itemIds and every JSON key stay exactly as specified.`;
 }
 
 const ASSISTANT_SYSTEM_PROMPT = `You answer a diner's question about one restaurant's menu.
@@ -259,12 +287,13 @@ export function geminiMenuAssistant(
   return {
     label: `Gemini (${model})`,
 
-    async propose({ question, items }): Promise<AssistantProposal> {
+    async propose({ question, items, locale }): Promise<AssistantProposal> {
       const raw = await generateJson(
         {
           apiKey,
           model,
-          systemInstruction: ASSISTANT_SYSTEM_PROMPT,
+          systemInstruction:
+            ASSISTANT_SYSTEM_PROMPT + assistantLanguageInstruction(locale ?? DEFAULT_LOCALE),
           payload: {
           question,
           // Price is withheld: the model has no reason to see it and no licence
